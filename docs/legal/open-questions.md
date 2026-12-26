@@ -1,0 +1,90 @@
+**DRAFT - not reviewed by a lawyer - not legal advice**
+
+# Open Questions for a Lawyer
+
+Draft version: 2026-12-26. These are questions for the operator to take to a qualified lawyer, not answers. They are listed roughly by urgency. Each one must be answered before the alpha is opened to the public, unless marked otherwise.
+
+## 1. Operator identity and German law (Impressum)
+
+- Is the operator bound by a legal notice (Impressum) duty for this site? If so, which details must be shown, and where?
+- Does a free alpha count as a service run "in the course of business", and does that change the duty?
+- Who is the operator legally: a private person, a company, or an association? [OPERATOR NAME, POSTAL ADDRESS AND CONTACT EMAIL ARE STILL MISSING.]
+- Which jurisdiction and courts apply to users, and can they be fixed in the terms?
+
+## 2. Reverse engineering and copyright (UrhG §69d, §69e)
+
+- Does the interoperability exception in §69e UrhG cover decompiling a program to make matching source code, and under what conditions?
+- Does §69d (lawful use, including what a licensee may do) apply to people working from a binary they own but did not license?
+- Are the project admission rules (original, open-licensed, or explicitly authorized) enough to make the service's coordination lawful? What evidence should the operator require for "explicitly authorized"?
+- Does coordinating, timing and tracking the work of many people change the analysis?
+- Is a reconstructed source file that matches a binary a copy or a derivative of the original work, even if it was written by hand from observation?
+- Which parts of the workflow (the target bytes, the fingerprints, the attempt history) could be seen as copying or as reproducing protected material?
+
+## 3. Distributing reconstructed source
+
+- Who distributes the reconstructed source: the maintainer through a pull request, or the service by linking to it? Does the service's role change its liability?
+- Which licence applies to contributions? The terms do not yet grant one. Does the operator need a contributor licence or a grant from contributors?
+- If a project is open-licensed, does its licence allow the decompiled and matched code to be redistributed?
+- If a project is "authorized", what does the authorization need to permit (distribution, public display, commercial use)?
+
+## 4. GDPR
+
+- Is the operator the controller for the sign-in data, the public profiles, the audit log, and the statistics? Is any part of it processed on the operator's behalf by someone else?
+- What is the legal basis for each purpose (sign-in, public profile, leaderboard, audit, statistics, retention)?
+- Is a data protection impact assessment needed?
+- Is the deletion feature enough for erasure? Submissions and outcome records stay, unlinked from visible identity. Is that anonymisation, or only pseudonymisation? What about audit entries that name a login?
+- Do the fingerprints and identifiers (hashes of project names and target bytes) count as personal data? A fingerprint that is just a hash of the decimal size is guessable. Does that matter?
+- Do Cloudflare and GitHub need signed data processing agreements? Which ones apply?
+- Where do Cloudflare and GitHub process data, and which transfer mechanism covers any transfer outside the EU/EEA?
+- What does Cloudflare observability (enabled in `wrangler.jsonc`) record, such as IP addresses or request paths? How long is it kept, and does it need to be disclosed?
+- Are the session cookie and the short sign-in state cookie covered by the strictly-necessary exception, so that no consent banner is needed? Is that correct under German (TTDSG §25) and EU rules?
+- What retention periods are proportionate for claims, submissions, outcome records, the audit log, and deleted-account placeholders?
+- Public profiles are **on by default**. Is that acceptable, or should the default be off?
+- Maintainers who delete their account keep their projects. Should projects be reassigned, paused, or removed?
+
+## 5. Digital Services Act (EU)
+
+- Is the service an "intermediary" or "hosting service" under the DSA? Does it need a notice-and-action mechanism, with a notice form, a confirmation to the reporter, and a statement of reasons to the affected user?
+- The code has no in-app report form yet. What is the minimum acceptable process before opening the alpha?
+- Does the service need an internal complaint-handling process, out-of-court dispute settlement information, or transparency reporting?
+- Does the repository's size (small, free, alpha) change any of these duties?
+
+## 6. Sending decompiled material to cloud AI services
+
+- Contributors may send target-derived code, assembly or disassembly from their own tools to an AI provider. Does the operator have any duty to warn about this or to restrict it?
+- Does sending a proprietary binary's disassembly to a third-party AI service breach the copyright owner's rights, or the licence of the binary, or the provider's terms?
+- Should the terms require contributors to check the provider's terms and the project's licence first?
+- Does the service itself ever receive such material? (The code, as written, receives only counts, identifiers and hashes, but confirm this against the final front end.)
+
+## 7. Proprietary compilers and SDKs
+
+- The matching process depends on the compiler and toolchain for each project. Can a contributor use a proprietary compiler or SDK under a licence that prohibits this use?
+- Who is responsible if a project's toolchain is proprietary, and can the service document or require a licence check?
+- Does the service need a rule on which toolchains are admitted?
+
+## 8. Trademarks
+
+- Project names, platform names and console names appear in listings. Is that nominative use, and is it acceptable without permission?
+- The public recommendations name AI models (for example "Claude Haiku", "GPT Luna"). Are these trademarks, and how should they be used?
+- The service name "Left to Decompile" and the abbreviation "LTD": is a clearance search needed?
+- What is the process when a trademark owner objects?
+
+## 9. Liability, warranties and terms
+
+- Are the planned liability limits and "as is" wording enforceable under German law, including for consumers?
+- Is a minimum age needed, and how is it checked?
+- Does the terms wording on accepting project terms need a stronger click-through record (the code stores the accepted terms version and time)?
+- What is the right process for changing the terms and for notifying users?
+
+## 10. Export controls and sanctions
+
+- Is there any need to check sanctions or export rules for an international user base, given that the code is publicly available?
+
+## Known gaps in the repository
+
+These are facts found while drafting, to take into account when answering the questions above:
+
+- There is no in-app report or notice form.
+- There is no account-level appeal process; suspension and restoration are admin actions in the API.
+- The front end (`src/web`) is empty in this repository. Cookie, script and consent statements must be checked against the real front end.
+- The terms text in `src/shared/protocol.ts` is short and does not yet cover contributor licences, liability, governing law, or minimum age.

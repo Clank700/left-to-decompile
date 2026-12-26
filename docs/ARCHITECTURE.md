@@ -1,0 +1,61 @@
+# Architecture
+
+One Cloudflare Worker serves a static React app and a Hono API, backed by one D1
+database. No other services, no server-side compilation or inference.
+
+```
+src/shared/protocol.ts   schemas, limits, difficulty tiers (authoritative)
+src/worker/allocate.ts   atomic task leases
+src/worker/sync.ts       metadata reports -> task inventory
+src/worker/submit.ts     outcomes, expiry, rejection
+src/worker/verify.ts     upstream evidence -> accepted credit
+src/worker/auth.ts       GitHub sign-in, sessions, agent tokens
+src/worker/github.ts     GitHub REST and Actions OIDC verification
+src/worker/routes/       public, me, agent, sync, maintain, admin
+src/web/                 React UI (intentionally plain for now)
+public/cli/ltd.mjs       agent CLI
+integration/             maintainer kit (exporter, templates, validator)
+migrations/              D1 schema
+```
+
+See [PROTOCOL.md](PROTOCOL.md) for the wire format and credit rules.
+
+## Decisions
+
+| Decision | Reason |
+| --- | --- |
+| Consume objdiff `report.json` | It is what matching projects already produce, so integration stays small. |
+| Task ids are hashes of unit and symbol names | LTD never holds names, code or assembly. The agent maps ids back locally. |
+| Exporter sends only differences | D1 free writes are the scarce resource. Unchanged functions cost no written rows. |
+| Lazy lease expiry | A lapsed lease frees its tasks with no cron and no writes. |
+| Limits are evaluated inside the allocation statement | D1 serialises a batch, so concurrent claims cannot overshoot. No Durable Objects needed. |
+| GitHub Actions OIDC for CI sync | No shared secret to store or leak; binds reports to repository id, default branch and commit. |
+| Credit needs a matching report **and** a merged PR by the claimant naming the claim | Either alone can be forged or belong to someone else. |
+| GitHub OAuth with no scopes | Only identity and public data are needed. Public repositories only. |
+| Projects need a recorded legal basis: original, open-licensed or authorised | There is no class under which an unlicensed commercial game can be admitted. |
+| In-isolate memo for public reads | The Cache API has no effect on `workers.dev`. |
+
+## Trust boundaries and threats
+
+| Untrusted input | Controls |
+| --- | --- |
+| Project reports | Authenticated per project, strict allowlisted schema, chunk and daily caps, stale revisions rejected. |
+| Agent input | Expiring revocable tokens (hashed), schema validation, lease ownership checks, claim and pending limits. |
+| Contributor claims of success | Never credited. |
+| Malicious maintainer | Admin admission, self-accepted credit excluded from rankings, suspension. A maintainer can still attest false matches in their own project; it is recorded as maintainer-attested. |
+| Browser requests | SameSite=Lax `__Host-` cookie plus exact Origin check on every mutation; OAuth state and PKCE; restrictive CSP. |
+| Repository build scripts | Never run server-side. The CLI and instructions warn contributors to isolate them. |
+
+## Free-plan capacity (verified values in [RESEARCH.md](RESEARCH.md))
+
+- **Writes (100k rows/day)** are the constraint. A new function costs about 2 rows,
+  so initial imports are about 25k functions per project per day. A claim of 3
+  tasks plus its submissions is a few dozen rows, so budget on the order of one to
+  two thousand claim cycles a day. These are estimates, not yet measured on D1.
+- **Reads (5M/day):** hot paths are indexed; public pages use precomputed project
+  statistics and short memoisation.
+- **Requests (100k/day):** static assets are free; only `/api` and `/auth` count.
+- When a quota is exhausted D1 refuses queries and the API answers 503. Nothing
+  upgrades automatically.
+
+Not yet defended: an anonymous flood can use up the daily request quota.

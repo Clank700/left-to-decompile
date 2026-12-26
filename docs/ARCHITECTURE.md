@@ -59,3 +59,19 @@ See [PROTOCOL.md](PROTOCOL.md) for the wire format and credit rules.
   upgrades automatically.
 
 Not yet defended: an anonymous flood can use up the daily request quota.
+
+## Performance budget
+
+The binding limit is Workers Free CPU time: 10 ms per request.
+
+- `tools/budget.mjs` runs in every build and fails it when first-load JavaScript, CSS or
+  fonts outgrow their limits.
+- Sync reports are capped at 200 functions per request (`LIMITS.reportChunk`, mirrored by
+  `MAX_CHUNK` in `integration/export.py`). Measure a cold run before raising it.
+- Public pages read `stats_json`, computed at sync time, and never scan `tasks`.
+- `/assets/*` is cached forever because file names are content hashes. Do not put unhashed
+  files there.
+- Animation must stop when idle. The home-page field rests after 8 seconds without input.
+
+To check the live figure: Cloudflare dashboard, Workers, CPU time, or
+`npx wrangler tail --format json` (`cpuTime`, in ms).

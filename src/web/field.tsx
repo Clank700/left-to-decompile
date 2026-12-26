@@ -30,7 +30,7 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
     let cols = 0, rows = 0, size = pitch, count = 0, lit = 0, credited = 0;
     let rank = new Uint32Array(0);
     let colours: Record<string, string> = {};
-    let frame = 0, born = 0, visible = false, last = 0;
+    let frame = 0, born = 0, visible = false, last = 0, touched = 0;
     const pointer = { x: -1e4, y: -1e4, power: 0, over: false, cell: -1 };
     let waves: { x: number; y: number; t: number }[] = [];
 
@@ -111,6 +111,8 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
       frame = 0;
       if (!visible) return;
       born ||= t;
+      touched ||= t;
+      if (pointer.over) touched = t;
       pointer.power += ((pointer.over ? 1 : 0) - pointer.power) * 0.14;
       if (pointer.power < 0.01) pointer.power = 0;
       waves = waves.filter((w) => t - w.t < 1100);
@@ -120,7 +122,8 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
         paint(t);
         last = t;
       }
-      if (!still && (live || busy)) frame = requestAnimationFrame(tick);
+      // The shimmer rests after a few idle seconds, so an open page stops costing battery.
+      if (!still && (busy || (live && t - touched < 8000))) frame = requestAnimationFrame(tick);
     };
     const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
     const theme = () => {

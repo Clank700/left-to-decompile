@@ -18,7 +18,8 @@ export function tierForSize(size: number): number {
 }
 
 export const LIMITS = {
-  reportChunk: 400,
+  // Sized for the Workers Free 10 ms CPU limit: a cold 400-function chunk took about 9 ms to validate.
+  reportChunk: 200,
   claimBatch: 10,
   leaseSeconds: 30 * 60,
   leaseMaxSeconds: 6 * 60 * 60,

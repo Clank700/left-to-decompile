@@ -99,8 +99,8 @@ class ExportTests(unittest.TestCase):
     def test_end_to_end_diff_chunking_and_empty_final(self) -> None:
         self.write_report(405)
         self.assertEqual(self.run_export(), 0)
-        self.assertEqual([len(p["functions"]) for p in SyncStub.posts], [400, 5])
-        self.assertEqual([p["final"] for p in SyncStub.posts], [False, True])
+        self.assertEqual([len(p["functions"]) for p in SyncStub.posts], [200, 200, 5])
+        self.assertEqual([p["final"] for p in SyncStub.posts], [False, False, True])
         self.assertEqual(len(SyncStub.state), 405)
 
         SyncStub.posts.clear()

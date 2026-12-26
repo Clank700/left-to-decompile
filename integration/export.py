@@ -20,7 +20,7 @@ from typing import Any
 
 # Cloudflare rejects the default "Python-urllib" signature (error 1010).
 USER_AGENT = "ltd-export/1"
-MAX_CHUNK = 400
+MAX_CHUNK = 200
 HEX = set("0123456789abcdef")
 
 
@@ -167,10 +167,10 @@ def validate_report_body(body: dict[str, Any]) -> None:
     if not isinstance(body["final"], bool):
         raise ExportError("final must be a boolean")
     if not isinstance(body["functions"], list) or len(body["functions"]) > MAX_CHUNK:
-        raise ExportError("functions must have at most 400 entries")
+        raise ExportError(f"functions must have at most {MAX_CHUNK} entries")
     removed = body.get("remove", [])
     if not isinstance(removed, list) or len(removed) > MAX_CHUNK:
-        raise ExportError("remove must have at most 400 entries")
+        raise ExportError(f"remove must have at most {MAX_CHUNK} entries")
     for fn in body["functions"]:
         if not isinstance(fn, dict) or set(fn) != {"id", "unit", "size", "matched", "fingerprint"}:
             raise ExportError("function has fields outside the report schema")

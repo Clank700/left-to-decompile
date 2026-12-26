@@ -44,7 +44,7 @@ Auth: `Authorization: Bearer <token>`, where the token is either
 }
 ```
 
-- At most 400 `functions` and 400 `remove` per request. Set `final: true` only on
+- At most 200 `functions` and 200 `remove` per request. Set `final: true` only on
   the last chunk. Send a final request even when nothing changed, so the recorded
   revision advances.
 - `committed_at` is the commit's committer time. Older than the last synced one is

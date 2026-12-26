@@ -1,0 +1,13 @@
+{
+  "publish_target_code": true,
+  "compiler": "zig-cc-0.16.0",
+  "flags": ["-target", "thumb-freestanding-eabi", "-mcpu=cortex_m3", "-mthumb", "-std=c11", "-O2", "-ffreestanding",
+            "-fno-builtin", "-fno-pic", "-fno-pie", "-fno-stack-protector", "-fno-unwind-tables",
+            "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-fno-ident", "-g0", "-c"],
+  "report": "build/report.json",
+  "units": {
+    "src/bits.o": {"source": "src/bits.c", "target_object": "target/bits.o", "context": ["src/fixture.h"]},
+    "src/buffer.o": {"source": "src/buffer.c", "target_object": "target/buffer.o", "context": ["src/fixture.h"]},
+    "src/math.o": {"source": "src/math.c", "target_object": "target/math.o", "context": ["src/fixture.h"]}
+  }
+}

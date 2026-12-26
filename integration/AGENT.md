@@ -14,7 +14,7 @@ Point to the canonical toolchain setup and existing build scripts. Preserve comp
 
 ## Task identification
 
-LTD hands out opaque ids. Map them to local names with `ltd.mjs claim --report <objdiff report.json>`
+LTD hands out opaque ids. Map them to local names with `ltd.mjs resolve --report <objdiff report.json>`
 (derivation: the protocol at `<server>/docs`). Names stay on your machine.
 
 ## Matching procedure

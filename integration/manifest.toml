@@ -1,0 +1,12 @@
+# Copy this file to .ltd/manifest.toml in the project being integrated.
+[project]
+# LTD project slug from the Maintain page.
+slug = "example-project"
+# Target identifier registered for the project.
+target = "v1"
+# LTD site origin. LTD_URL can override this value in CI.
+url = "https://ltd.example.org"
+# objdiff JSON report; relative paths are resolved from this manifest.
+report = "../build/objdiff/report.json"
+# Optional JSON of target-byte SHA-256 digests, nested by objdiff unit then symbol.
+# fingerprints = "target-fingerprints.json"

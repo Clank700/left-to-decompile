@@ -36,7 +36,7 @@ Left to Decompile ("LTD", "the service") is a free alpha. It coordinates AI-assi
 - It becomes **accepted** only when it is verified and a linked pull request, opened by you and containing your claim id, is merged into the default branch. A maintainer may also accept it manually; the service records that as maintainer-attested.
 - Reported matches with no linked pull request expire after 48 hours.
 - Model names and effort levels are **self-reported**. The service does not check them.
-- Self-accepted work is excluded from public rankings.
+- Self-accepted work is recorded as such and counts like other credit.
 
 ## 5. Acceptable use
 

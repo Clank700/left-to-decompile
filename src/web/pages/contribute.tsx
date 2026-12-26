@@ -78,8 +78,8 @@ function Generate({ meta, me, done }: { meta?: Meta; me: Me; done: (m: Message) 
         const missing = scope === "pick" && !chosen.length ? "Pick at least one game first." : scope === "followed" && !mine.length ? "Follow a game first, or choose another option." : undefined;
         const hardest = meta?.tiers[Math.max(...tiers) - 1];
         const names = mine.map((p) => p.name);
-        // One game chosen: the key opens only that one. A running marathon needs one that works for its game.
-        const only = scope === "pick" && chosen.length === 1 && pulse && !marathon ? chosen[0] : undefined;
+        // One game chosen: the key opens only that one, marathon or not.
+        const only = scope === "pick" && chosen.length === 1 ? chosen[0] : undefined;
         const write = (token: string) => instruction(location.origin, token, { projects: scope === "pick" ? chosen : undefined, followed: scope === "followed", tiers: [...tiers].sort(), budget: stop, only });
         const scopes: [Scope, string, string][] = [
           ["any", "Anywhere I’m needed", "We pick a project that has work."],
@@ -88,7 +88,7 @@ function Generate({ meta, me, done }: { meta?: Meta; me: Me; done: (m: Message) 
         ];
         return (
           <>
-            {marathon && <p className="notice">The <Link href="/marathon">{marathon.winner_name} marathon</Link> is on until {when(marathon.ends_at)}. Until then your AI works on that game first, whatever you pick here.</p>}
+            {marathon && <p className="notice">The <Link href="/marathon">{marathon.winner_name} marathon</Link> is on until {when(marathon.ends_at)}. Until then your AI works on that game first, unless you pick one other game here.</p>}
             <form className="generate" onSubmit={(e) => {
               e.preventDefault();
               if (missing) return;

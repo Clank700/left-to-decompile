@@ -12,7 +12,7 @@ Write to **silt-chaffing-clay@duck.com** or to [@Unlinked_Dev on X](https://x.co
 
 It helps if you add who you are in relation to the game, for example rights holder or project maintainer. It is not required to get an answer.
 
-**If you maintain the project here**, you do not need to write. Sign in, open [Maintain](/maintain) and press "Remove my project". It takes effect at once.
+**If you maintain the project here**, you do not need to write. Sign in, open [Maintain](/maintain) and press "Remove my project". New claims stop at once. Cached pages can show the project for up to five minutes, and credit already given stays in contributors' totals.
 
 ## What happens then
 

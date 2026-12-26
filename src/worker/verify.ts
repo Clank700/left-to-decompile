@@ -22,7 +22,7 @@ interface Candidate {
 }
 
 /** GitHub allows 50 outgoing requests per invocation; pull requests take the rest. */
-const MOST_COMPARES = 30;
+const MOST_COMMITS = 30;
 
 /** Reject a PR link that could never earn credit. */
 export async function checkPull(env: Env, claim: { id: string; project_id: number }, githubId: number, number: number) {
@@ -45,12 +45,13 @@ export async function checkPull(env: Env, claim: { id: string; project_id: numbe
  * Turn verified submissions into accepted credit using upstream evidence:
  *   1. authenticated reports show the function flip from unmatched (base_revision)
  *      to matched (match_revision) on the default branch, and
- *   2. the linked PR, opened by this contributor and naming the claim, merged
- *      inside that window.
+ *   2. the linked PR, opened by this contributor and naming the claim, is the
+ *      only change between the two: its merge commit is match_revision and that
+ *      commit's first parent is base_revision.
  * Anything else is left for the maintainer to attest.
  *
  * A pull request of a thousand functions is credited in one call: GitHub is asked
- * once per pull request and revision pair, and the writes are set-based, so both
+ * once per pull request and merge commit, and the writes are set-based, so both
  * stay inside the free plan's per-request limits whatever the number of rows.
  */
 export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
@@ -65,7 +66,7 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
   const { results } = await query.all<Candidate>();
 
   const pulls = new Map<string, Pull | null>();
-  const compares = new Map<string, { status: string; ahead_by?: number }>();
+  const parents = new Map<string, string | undefined>();
   const accepted: number[] = [], closed: number[] = [], waiting: number[] = [];
 
   const lookup = async <T>(path: string) => {
@@ -76,13 +77,12 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
       return null;
     }
   };
-  /** How `head` relates to `base`: ahead, behind, identical or diverged. */
-  const compare = async (repo: string, base: string, head: string) => {
-    const path = `/repos/${repo}/compare/${base}...${head}`;
-    // Unasked is "unknown", which credits nothing; the next run picks it up.
-    if (!compares.has(path) && compares.size >= MOST_COMPARES) return { status: "unknown", ahead_by: undefined };
-    if (!compares.has(path)) compares.set(path, (await lookup<{ status: string; ahead_by?: number }>(path)) ?? { status: "unknown" });
-    return compares.get(path)!;
+  /** What the default branch was before a merge. Unknown credits nothing; a later run retries. */
+  const firstParent = async (repo: string, sha: string) => {
+    const path = `/repos/${repo}/git/commits/${sha}`;
+    if (!parents.has(path) && parents.size < MOST_COMMITS)
+      parents.set(path, (await lookup<{ parents: { sha: string }[] }>(path))?.parents[0]?.sha);
+    return parents.get(path);
   };
 
   for (const c of results) {
@@ -103,14 +103,10 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
     if (pr.base.repo.id !== c.repo_id || pr.base.ref !== c.default_branch) continue;
     if (pr.user?.id !== c.github_id || !pr.body?.includes(claimMarker(c.claim_id))) continue;
 
-    const inMatch = (await compare(c.repo_full_name, pr.merge_commit_sha, c.match_revision)).status;
-    if (inMatch !== "ahead" && inMatch !== "identical") continue;
-    // The merge must be newer than the last revision that still showed it unmatched.
-    if ((await compare(c.repo_full_name, c.base_revision, pr.merge_commit_sha)).status !== "ahead") continue;
-    // Anyone else's merge in the same window could be what matched the function. The window
-    // must be exactly this pull request: squashed (1 commit), rebased or merged.
-    const window = (await compare(c.repo_full_name, c.base_revision, c.match_revision)).ahead_by;
-    if (!pr.commits || ![1, pr.commits, pr.commits + 1].includes(window ?? 0)) continue;
+    // Anyone else's change in the same window could be what matched the function. Squash and
+    // merge commits pass; a rebase of several commits cannot be told apart, so it waits.
+    if (pr.merge_commit_sha !== c.match_revision) continue;
+    if ((await firstParent(c.repo_full_name, pr.merge_commit_sha)) !== c.base_revision) continue;
     waiting.pop();
     accepted.push(c.id);
   }
@@ -130,7 +126,7 @@ export async function accept(db: D1Database, ids: number[], via: "pr" | "maintai
     db
       .prepare(
         `UPDATE submissions SET status = 'accepted', accepted_via = ?2, accepted_at = ?3, updated_at = ?3,
-           -- Credit a maintainer gives their own work is kept out of rankings.
+           -- Recorded so it can be told apart; it counts like other credit.
            self_accepted = (user_id = (SELECT p.maintainer_id FROM projects p WHERE p.id = submissions.project_id)),
            verification = CASE WHEN verification = 'none' THEN 'maintainer' ELSE verification END,
            -- A breakthrough: at least two other contributors had given up on this exact version.

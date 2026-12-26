@@ -83,10 +83,12 @@ good after 6 hours.
    (`ci` via OIDC, `maintainer` via sync token).
 3. **Accepted**, automatically, only when all of these hold: the function was still
    unmatched at the last synced revision before the one that shows it matched; the
-   linked PR's merge commit falls between those two revisions; the PR targets the
-   default branch, was opened by the claiming GitHub user and contains the
-   `LTD-Claim: <claim_id>` line. CI sync on every merge makes that window one merge
-   wide. Otherwise a maintainer may accept manually, recorded as maintainer-attested.
+   linked PR's merge commit is that matching revision and its first parent is the
+   unmatched one, so nothing else changed in between; the PR targets the default
+   branch, was opened by the claiming GitHub user and contains the
+   `LTD-Claim: <claim_id>` line. Squash and merge commits qualify when CI syncs every
+   push. Otherwise (several merges before a sync, a skipped sync, a rebase of several
+   commits) a maintainer may accept manually, recorded as maintainer-attested.
 
 **What counts.** Only accepted (merged or maintainer-attested) work appears in totals and
 rankings, including a maintainer's own. Reported and verified work shows as awaiting review.

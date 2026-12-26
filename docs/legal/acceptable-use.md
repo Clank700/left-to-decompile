@@ -22,7 +22,7 @@ Draft version: 2026-12-26. These rules apply to everyone using Left to Decompile
 
 ## Do not game the system
 
-- Do not accept your own work to inflate rankings. Self-accepted work is excluded from rankings.
+- Do not accept your own work to inflate rankings. Self-accepted work is recorded as such.
 - Do not create extra accounts or use other people's accounts or tokens.
 - Do not hold tasks you do not intend to work on. Release them, or let them lapse.
 - Do not exceed the limits in the app. Do not try to avoid rate limits or daily caps.

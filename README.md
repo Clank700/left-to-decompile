@@ -62,8 +62,7 @@ Never upgrade the account to a paid plan.
 **Verified in production.** GitHub sign-in; project registration with a no-scope
 token; admin approval; metadata sync from GitHub Actions by OIDC; claim, match,
 merged PR and automatic accepted credit
-([ltd-fixture#1](https://github.com/Clank700/ltd-fixture/pull/1)); self-accepted
-work kept off the leaderboard. That run used the fixture's known answers: it proves
+(on a test fixture). That run used the fixture's known answers: it proves
 the pipeline, not model ability, and recorded no model name.
 
 **Verified by tests and `tools/e2e.py` only.** Concurrent claims, lease expiry,

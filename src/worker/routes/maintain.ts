@@ -147,7 +147,7 @@ export const maintainRoutes = new Hono<Ctx>()
     const p = await owned(c);
     if (p.removed_at === null) throw new ApiError(409, "not_restorable", "Only a project you removed yourself can be brought back here.");
     await adminRepo(c, p.repo_full_name, p.repo_id);
-    await c.env.DB.prepare("UPDATE projects SET status = 'draft', removed_at = NULL WHERE id = ?").bind(p.id).run();
+    await c.env.DB.prepare("UPDATE projects SET status = 'draft', removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL").bind(p.id).run();
     await audit(c.env.DB, c.get("user").id, "project_restored", p.slug);
     return c.json({ ok: true });
   })
@@ -156,7 +156,7 @@ export const maintainRoutes = new Hono<Ctx>()
     if (p.status !== "draft" && p.status !== "rejected") throw new ApiError(409, "not_submittable");
     const repo = await adminRepo(c, p.repo_full_name, p.repo_id);
     if (!p.last_revision) throw new ApiError(409, "not_synced", "Send a complete synchronisation report first.");
-    await c.env.DB.prepare("UPDATE projects SET status = 'pending' WHERE id = ?").bind(p.id).run();
+    await c.env.DB.prepare("UPDATE projects SET status = 'pending' WHERE id = ? AND status IN ('draft','rejected')").bind(p.id).run();
     await audit(c.env.DB, c.get("user").id, "project_submitted", p.slug);
     return c.json({ eligibility: eligibility(p.stats_json ? JSON.parse(p.stats_json) : null, repo.pushed_at, true) });
   })

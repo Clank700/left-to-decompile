@@ -113,12 +113,13 @@ describe("synchronisation", () => {
   });
 });
 
-function github(pr: Record<string, unknown>, compare = "ahead", ahead_by = 1) {
+/** `parent` is what the branch was before the merge; the first synced revision is all a's. */
+function github(pr: Record<string, unknown>, parent = "a".repeat(40)) {
   vi.stubGlobal("fetch", async (url: string) =>
-    Response.json(url.includes("/compare/") ? { status: compare, ahead_by } : pr));
+    Response.json(url.includes("/git/commits/") ? { parents: [{ sha: parent }] } : pr));
 }
 const pull = (claimId: string, over: Record<string, unknown> = {}) => ({
-  merged: true, commits: 1, state: "closed", body: claimMarker(claimId), merge_commit_sha: "c".repeat(40),
+  merged: true, commits: 1, state: "closed", body: claimMarker(claimId), merge_commit_sha: "d".repeat(40),
   user: { id: alice.githubId }, base: { ref: "main", repo: { id: 99 } }, ...over,
 });
 
@@ -154,6 +155,17 @@ describe("verification and attribution", () => {
     expect(await credit()).toBe(50);
   });
 
+  it("counts reserved functions against the share one account may have waiting", async () => {
+    await sync(many(60));
+    // 40 already wait behind a pull request, so 10 more may be reserved, not 20.
+    await env.DB.prepare(`INSERT INTO submissions (project_id, fid, fingerprint, user_id, claim_id, size, tier, tier_version, status, pr_number, created_at, updated_at)
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40)
+      SELECT p.id, printf('%032x', 9000 + i), 'x', u.id, 'old', 16, 1, 1, 'reported', 1, unixepoch(), unixepoch()
+      FROM n, projects p, users u WHERE u.login = 'alice'`).run();
+    expect((await claim(alice, { count: 10 })).data.tasks).toHaveLength(10);
+    expect((await claim(alice, { count: 10 })).data.claim_id).toBeNull();
+  });
+
   it("stops one account holding a project with pull requests nobody merges", async () => {
     await sync(many(100));
     github(pull("", { merged: false, state: "open" }));
@@ -186,27 +198,34 @@ describe("verification and attribution", () => {
   });
 
   it.each([
-    ["another author", { user: { id: 12345 } }, "ahead"],
-    ["no claim marker", { body: "fixes stuff" }, "ahead"],
-    ["another repository", { base: { ref: "main", repo: { id: 1 } } }, "ahead"],
-    ["another branch", { base: { ref: "dev", repo: { id: 99 } } }, "ahead"],
-    ["unmerged", { merged: false, state: "open" }, "ahead"],
-    ["merge outside the reported revision", {}, "diverged"],
-  ])("gives no credit for %s", async (_name, over, compare) => {
+    ["another author", { user: { id: 12345 } }],
+    ["no claim marker", { body: "fixes stuff" }],
+    ["another repository", { base: { ref: "main", repo: { id: 1 } } }],
+    ["another branch", { base: { ref: "dev", repo: { id: 99 } } }],
+    ["unmerged", { merged: false, state: "open" }],
+    ["a merge that is not the reported revision", { merge_commit_sha: "e".repeat(40) }],
+  ])("gives no credit for %s", async (_name, over) => {
     const id = await submitted();
-    github(pull(id, over), compare);
+    github(pull(id, over));
     await link(id);
     await merged();
     expect(await credit()).toBe(0);
   });
 
-  it("gives no automatic credit when other merges share the sync window", async () => {
-    const id = (await claim(alice, { count: 1 })).data.claim_id;
-    await submit(alice, id, [fn(1).id]);
-    github(pull(id), "ahead", 3);
-    await call("/api/agent/pr", { token: alice.agent, body: { claim_id: id, pr_number: 7 } });
-    await sync([fn(1, { matched: true })], { revision: "b".repeat(40), committed_at: 2000 });
+  it("gives no credit when another merge landed since the last unmatched report", async () => {
+    const id = await submitted();
+    github(pull(id), "b".repeat(40));
+    await link(id);
+    await merged();
     expect(await credit()).toBe(0);
+  });
+
+  it("credits a merge commit of a pull request with several commits", async () => {
+    const id = await submitted();
+    github(pull(id, { commits: 3 }));
+    await link(id);
+    await merged();
+    expect(await credit()).toBe(1);
   });
 
   it("reopens the task when the PR is closed unmerged", async () => {
@@ -338,6 +357,9 @@ describe("joining and leaving", () => {
     expect((await sync(many(3))).status).toBeGreaterThanOrEqual(400);
     // An admin cannot put it back against the maintainer's wish.
     expect((await call(`/api/admin/projects/${p.slug}`, { cookie: maintainer.cookie, body: { decision: "approve", legal_basis: "community", revision: REV } })).status).toBe(409);
+    // Nor can it get there by suspending the removed project first.
+    expect((await call(`/api/admin/projects/${p.slug}`, { cookie: maintainer.cookie, body: { decision: "suspend" } })).status).toBe(200);
+    expect((await call(`/api/admin/projects/${p.slug}`, { cookie: maintainer.cookie, body: { decision: "approve", legal_basis: "community", revision: REV } })).status).toBe(409);
     vi.stubGlobal("fetch", async () => Response.json({ id: 99, private: false, permissions: { admin: true } }));
     expect((await call(`${path}/restore`, { cookie: maintainer.cookie, body: {} })).status).toBe(200);
     expect(await listed()).toBe(0);
@@ -387,15 +409,6 @@ describe("review regressions", () => {
     return c.data.claim_id as string;
   }
   const matched = (rev: string, at: number) => sync([fn(1, { matched: true })], { revision: rev.repeat(40), committed_at: at });
-
-  it("gives no credit when the merge predates the last unmatched revision", async () => {
-    const id = await reported();
-    vi.stubGlobal("fetch", async (url: string) =>
-      Response.json(url.includes(`/compare/${"a".repeat(40)}...`) ? { status: "behind" } : url.includes("/compare/") ? { status: "ahead", ahead_by: 1 } : pull(id)));
-    await link(alice, id);
-    await matched("d", 2000);
-    expect(await credit()).toBe(0);
-  });
 
   it("refuses to link a pull request that could never qualify", async () => {
     const id = await reported();

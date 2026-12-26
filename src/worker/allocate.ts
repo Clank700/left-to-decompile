@@ -75,7 +75,10 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
              MAX(?13, (SELECT COALESCE(json_extract(p.stats_json, '$.total') - json_extract(p.stats_json, '$.matched'), 0) / 4
                        FROM projects p WHERE p.id = ?2))
                - (SELECT COUNT(*) FROM submissions s
-                  WHERE s.user_id = ?6 AND s.status IN ('reported','verified') AND s.project_id = ?2),
+                  WHERE s.user_id = ?6 AND s.status IN ('reported','verified') AND s.project_id = ?2)
+               -- Functions already reserved will become pending, so they count now.
+               - (SELECT COUNT(*) FROM claims x JOIN tasks o ON o.claim_id = x.id
+                  WHERE x.user_id = ?6 AND x.project_id = ?2 AND x.expires_at > ?5),
              MIN(500, ?12 * COALESCE((SELECT p.max_active_tasks FROM projects p WHERE p.id = ?2), 0))
                - (SELECT COUNT(*) FROM claims x JOIN tasks o ON o.claim_id = x.id
                   WHERE x.project_id = ?2 AND x.expires_at > ?5)

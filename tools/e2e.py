@@ -129,7 +129,10 @@ def main():
         report = str(repo / "build/report.json")
         with ThreadPoolExecutor(3) as pool:
             claims = dict(zip(tokens, pool.map(
-                lambda who: cli(who, "claim", "--count", "3", "--max-tier", "6", "--model", "e2e-stand-in", "--report", report), tokens)))
+                lambda who: cli(who, "claim", "--count", "3", "--max-tier", "6", "--model", "e2e-stand-in", "--agent", "e2e"), tokens)))
+        for who, claim in claims.items():  # names for tasks already held, without claiming more
+            names = {r["id"]: r for r in cli(who, "resolve", "--report", report)}
+            claim["tasks"] = [{**task, **names[task["id"]]} for task in claim["tasks"]]
         ids = [t["id"] for c in claims.values() for t in c["tasks"]]
         check(f"three concurrent agents hold {len(ids)} distinct tasks", len(ids) == len(set(ids)) == 9)
 

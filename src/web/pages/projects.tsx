@@ -2,8 +2,10 @@ import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { peek, useApi, type Listed, type Meta, type Point, type Project } from "../api";
 import { Days, Progress, shortDay, type Reading } from "../charts";
+import { Art } from "../art";
 import { Field } from "../field";
-import { ago, bytes, Figure, Load, num, percent, plural, Repo, Table, User, useTitle, when } from "../ui";
+import { FollowButton, isFollowed, useSession } from "../session";
+import { ago, bytes, Contributors, Figure, Load, num, percent, plural, Repo, Table, tally, useQuery, User, useTitle, when } from "../ui";
 
 const levels = (history: Point[]): Reading[] =>
   history.map((h) => ({
@@ -14,78 +16,89 @@ const levels = (history: Point[]): Reading[] =>
 
 const share = (p: Project) => (p.stats?.total_bytes ? p.stats.matched_bytes / p.stats.total_bytes : 0);
 
-/** One project: its name, how far along it is, the graph, and its bytes as squares. */
-export function Card({ project: p, history, full = false, children }: { project: Project; history: Point[]; full?: boolean; children?: ReactNode }) {
-  const s = p.stats, known = s && s.total_bytes > 0;
-  const Title = full ? "h1" : "h3";
-  const left = s ? s.total - s.matched : 0;
+const remaining = (p: Project) => (p.stats ? p.stats.total_bytes - p.stats.matched_bytes : 0);
+const graphLabel = (p: Project, history: Point[], summary: string) => `Share rebuilt since ${shortDay(Date.parse(history[0]!.day) / 86_400_000)}. ${summary}`;
+
+/** One project in a list: picture, how far along, the graph. The whole card opens it. */
+export function Card({ project: p }: { project: Listed }) {
+  const s = p.stats, known = s && s.total_bytes > 0, left = s ? s.total - s.matched : 0;
   const summary = known ? `${percent(s.matched_bytes, s.total_bytes)} of ${p.name} is rebuilt.` : "";
   return (
-    <article className={full ? "card project-card full" : "card project-card"} style={{ viewTransitionName: `card-${p.slug}` }}>
+    <article className="card project-card" style={{ viewTransitionName: `card-${p.slug}` }}>
+      <Art project={p} />
       <div className="about">
-        <p className="meta">{p.platform} · {p.arch}{p.paused ? <strong>Paused</strong> : null}</p>
-        <Title>{full ? p.name : <Link href={`/projects/${p.slug}`}>{p.name}</Link>}</Title>
-        <p>{p.summary}</p>
+        <p className="meta">{p.platform}{p.paused ? <strong>Paused</strong> : null}</p>
+        <h3><Link href={`/projects/${p.slug}`}>{p.name}</Link></h3>
+        {known && <p className="now"><b className="big">{percent(s.matched_bytes, s.total_bytes)}</b><span>{left ? `${plural(left, "piece")} left` : "All done"}</span></p>}
       </div>
-      {known ? (
-        <>
-          <div className="now">
-            <p className="big">{percent(s.matched_bytes, s.total_bytes)}</p>
-            <p>{bytes(s.matched_bytes)} of {bytes(s.total_bytes)} rebuilt<br />{left ? `${plural(left, "piece")} left` : "Nothing left to decompile"}</p>
-          </div>
-          <div className="graph">
-            {history.length ? <Progress readings={levels(history)} large={full} label={`Share rebuilt since ${shortDay(Date.parse(history[0]!.day) / 86_400_000)}. ${summary}`} />
-              : <p className="empty">The graph starts with the next sync.</p>}
-          </div>
-          <div className="strip"><Field total={s.total_bytes} matched={s.matched_bytes} pitch={full ? 11 : 9} label={summary} /></div>
-        </>
-      ) : <p className="now empty">Waiting for its first sync.</p>}
-      <div className="go">
-        {children ?? (
-          <>
-            {left > 0 && !p.paused && <Link className="button quiet" href={`/contribute?project=${p.slug}`} aria-label={`Contribute to ${p.name}`}>Contribute</Link>}
-            <Link className="more" href={`/projects/${p.slug}`} aria-label={`Details of ${p.name}`}>Details</Link>
-          </>
-        )}
+      <FollowButton kind="project" value={p.slug} name={p.name} icon />
+      <div className="graph">
+        {!known ? <p className="empty">Waiting for its first sync.</p> : p.history.length ? <Progress small readings={levels(p.history)} label={graphLabel(p, p.history, summary)} />
+          : <p className="empty">The graph starts with the next sync.</p>}
       </div>
+      {left > 0 && !p.paused && <Link className="button quiet" href={`/contribute?project=${p.slug}`} aria-label={`Help with ${p.name}`}>Help</Link>}
     </article>
   );
 }
 
 export function Cards({ projects, empty }: { projects: Listed[]; empty?: ReactNode }) {
   if (!projects.length) return <p className="empty">{empty ?? <>No projects are listed yet. If you maintain one, <Link href="/maintain">add it</Link>.</>}</p>;
-  return <div className={projects.length === 1 ? "cards one" : "cards"}>{projects.map((p) => <Card key={p.slug} project={p} history={p.history} />)}</div>;
+  return <div className="cards">{projects.map((p) => <Card key={p.slug} project={p} />)}</div>;
 }
 
 const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
   name: ["Name", (a, b) => a.name.localeCompare(b.name)],
-  left: ["Most left", (a, b) => remaining(b) - remaining(a)],
   near: ["Closest to done", (a, b) => share(b) - share(a)],
+  left: ["Most left", (a, b) => remaining(b) - remaining(a)],
+  recent: ["Latest progress", (a, b) => (b.last_sync_at ?? 0) - (a.last_sync_at ?? 0)],
 };
-const remaining = (p: Project) => (p.stats ? p.stats.total_bytes - p.stats.matched_bytes : 0);
 
 export function Projects() {
   useTitle("Projects");
   const state = useApi<{ projects: Listed[] }>("/api/projects");
-  const [q, setQ] = useState("");
-  const [sort, setSort] = useState("name");
-  const many = (state.data?.projects.length ?? 0) > 1;
+  const { me } = useSession();
+  const [query, set] = useQuery();
+  const q = query.get("q") ?? "", console = query.get("console"), franchise = query.get("franchise"), show = query.get("show");
+  const sort = SORTS[query.get("sort") ?? ""] ? query.get("sort")! : "name";
+  const chip = (key: string, value: string, name: ReactNode) => {
+    const on = query.get(key) === value;
+    return <button key={key + value} type="button" className="chip" aria-pressed={on} onClick={() => set(key, on ? null : value)}>{name}</button>;
+  };
   return (
     <section className="page wide">
-      <div className="page-head">
-        <h1>Projects</h1>
-        {many && (
-          <div className="filters">
-            <label>Search<input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, platform, CPU" /></label>
-            <label>Sort by<select value={sort} onChange={(e) => setSort(e.target.value)}>{Object.entries(SORTS).map(([k, [name]]) => <option key={k} value={k}>{name}</option>)}</select></label>
-          </div>
-        )}
-      </div>
+      <h1>Projects</h1>
       <Load state={state}>
-        {(d) => (
-          <Cards projects={d.projects.filter((p) => `${p.name} ${p.platform} ${p.arch} ${p.compiler}`.toLowerCase().includes(q.trim().toLowerCase())).sort(SORTS[sort]![1])}
-            empty={q ? <>Nothing matches “{q}”.</> : undefined} />
-        )}
+        {(d) => {
+          const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+          const shown = d.projects.filter((p) => words.every((w) => `${p.name} ${p.platform} ${p.arch} ${p.compiler} ${p.franchise ?? ""} ${p.maintainer}`.toLowerCase().includes(w))
+            && (!console || p.platform === console) && (!franchise || p.franchise === franchise)
+            && (show !== "open" || (!p.paused && remaining(p) > 0)) && (show !== "followed" || isFollowed(me.data, p))).sort(SORTS[sort]![1]);
+          const consoles = tally(d.projects.map((p) => p.platform)), series = tally(d.projects.map((p) => p.franchise));
+          return (
+            <>
+              {d.projects.length > 1 && (
+                <div className="filters">
+                  <input type="search" aria-label="Search projects" value={q} onChange={(e) => set("q", e.target.value)} placeholder="Search games, consoles, series" />
+                  <select aria-label="Sort by" value={sort} onChange={(e) => set("sort", e.target.value === "name" ? null : e.target.value)}>{Object.entries(SORTS).map(([k, [name]]) => <option key={k} value={k}>{name}</option>)}</select>
+                  <div className="chips" role="group" aria-label="Show only">
+                    {chip("show", "open", "Needs help")}
+                    {me.data && chip("show", "followed", "Followed")}
+                    {consoles.length > 1 && consoles.map((c) => chip("console", c.name, <>{c.name} <small>{c.count}</small></>))}
+                    {series.map((f) => chip("franchise", f.name, <>{f.name} <small>{f.count}</small></>))}
+                  </div>
+                </div>
+              )}
+              {(console || franchise) && (
+                <p className="row">
+                  {console && <FollowButton kind="console" value={console} name={`all ${console} games`} text={`Follow all ${console} games`} />}
+                  {franchise && <FollowButton kind="franchise" value={franchise} name={`all ${franchise} games`} text={`Follow all ${franchise} games`} />}
+                </p>
+              )}
+              <p className="sr" role="status">{plural(shown.length, "project")}</p>
+              <Cards projects={shown} empty={d.projects.length ? <>Nothing fits. <button type="button" className="link" onClick={() => ["q", "console", "franchise", "show"].forEach((k) => set(k, null))}>Clear the filters</button></> : undefined} />
+            </>
+          );
+        }}
       </Load>
       <p className="aside">Maintain a decompilation? <Link href="/maintain">Add your project</Link></p>
     </section>
@@ -130,16 +143,44 @@ export function ProjectPage({ slug }: { slug: string }) {
   useTitle(p?.name);
   if (!p || detail.error) return <section className="page"><Load state={detail}>{() => null}</Load></section>;
 
+  const s = p.stats, known = s && s.total_bytes > 0;
+  const summary = known ? `${percent(s.matched_bytes, s.total_bytes)} of ${p.name} is rebuilt.` : "";
   const gains = (detail.data?.history ?? []).slice(1).map((h, i) => {
     const d = h.matched_bytes - detail.data!.history[i]!.matched_bytes;
     return { day: h.day, value: d, text: `${d > 0 ? "+" : ""}${bytes(d)}` };
   });
   return (
     <section className="page wide project">
-      <Card project={p} history={history} full>
-        {p.paused ? <p>Paused. No new work is handed out right now.</p> : <Link className="button" href={`/contribute?project=${p.slug}`}>Contribute to this project</Link>}
-        <Repo name={p.repo_full_name} />
-      </Card>
+      <article className="card full" style={{ viewTransitionName: `card-${p.slug}` }}>
+        <Art project={p} kind="banner" eager />
+        <div className="title">
+          <Art project={p} eager />
+          <div className="about">
+            <p className="meta">{p.platform} · {p.arch}{p.paused ? <strong>Paused</strong> : null}</p>
+            <h1>{p.name}</h1>
+            <p>{p.summary}</p>
+          </div>
+          <div className="row">
+            {p.paused ? <p>Paused. No new work is handed out right now.</p> : <Link className="button" href={`/contribute?project=${p.slug}`}>Help with this game</Link>}
+            <FollowButton kind="project" value={p.slug} name={p.name} />
+            <FollowButton kind="console" value={p.platform} name={`all ${p.platform} games`} text={`All ${p.platform}`} />
+            {p.franchise && <FollowButton kind="franchise" value={p.franchise} name={`all ${p.franchise} games`} text={`All ${p.franchise}`} />}
+            <Repo name={p.repo_full_name} />
+          </div>
+        </div>
+        {known ? (
+          <div className="state">
+            <div className="now">
+              <p className="big">{percent(s.matched_bytes, s.total_bytes)}</p>
+              <p>{bytes(s.matched_bytes)} of {bytes(s.total_bytes)} rebuilt<br />{s.total > s.matched ? `${plural(s.total - s.matched, "piece")} left` : "Nothing left to decompile"}</p>
+            </div>
+            <div className="graph">
+              {history.length ? <Progress readings={levels(history)} large label={graphLabel(p, history, summary)} /> : <p className="empty">The graph starts with the next sync.</p>}
+            </div>
+            <div className="strip"><Field total={s.total_bytes} matched={s.matched_bytes} pitch={11} label={summary} /></div>
+          </div>
+        ) : <p className="empty">Waiting for its first sync.</p>}
+      </article>
       <Load state={detail}>
         {(d) => (
           <>
@@ -160,8 +201,7 @@ export function ProjectPage({ slug }: { slug: string }) {
               <section className="card">
                 <h2>Contributors</h2>
                 <Load state={board}>
-                  {(b) => <Table head={["Name", "Matched", "Functions"]} empty="Nobody yet. The first merged match appears here."
-                    rows={b.leaderboard.map((r) => [<User login={r.login} />, bytes(r.bytes), num(r.functions)])} />}
+                  {(b) => <Contributors people={b.leaderboard} empty="Nobody yet. The first merged match appears here." />}
                 </Load>
               </section>
             </div>

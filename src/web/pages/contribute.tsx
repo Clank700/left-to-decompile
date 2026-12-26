@@ -1,80 +1,143 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { api, useApi, type Listed, type Me, type Meta, type State } from "../api";
+import { Art } from "../art";
 import { feel } from "../feel";
 import { instruction } from "../instruction";
-import { Copy, copyText, formData, Load, num, Table, useAction, useTitle } from "../ui";
+import { isFollowed, useSession } from "../session";
+import { Copy, copyText, Load, marathonPhase, num, percent, plural, signInHere, Table, useAction, useTitle, when } from "../ui";
 
 export function SignIn({ meta }: { meta?: Meta }) {
   if (meta && !meta.signin) return <p className="notice bad">GitHub sign-in is not configured on this deployment yet.</p>;
   return (
     <div className="signin">
-      <a className="button large" href="/auth/login" onClick={() => sessionStorage.setItem("ltd-return", location.pathname + location.search)}>Sign in with GitHub</a>
+      <a className="button large" href="/auth/login" onClick={(e) => { e.preventDefault(); signInHere(); }}>Sign in with GitHub</a>
       <p className="muted">No new password. We ask GitHub for nothing beyond your public profile.</p>
     </div>
   );
 }
 
-function Generate({ meta }: { meta?: Meta }) {
+type Scope = "any" | "followed" | "pick";
+interface Saved { scope: Scope; picked: string[]; tiers: number[]; budget: number }
+const KEY = "ltd-help", MOST = 20;
+const saved = (): Partial<Saved> => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>; } catch { return {}; } };
+const flip = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
+
+function Pick({ projects, picked, set }: { projects: Listed[]; picked: string[]; set: (p: string[]) => void }) {
+  const [q, setQ] = useState("");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  // Chosen games first when the list opens; the order then stays still while clicking.
+  const order = useMemo(() => [...projects].sort((a, b) => Number(picked.includes(b.slug)) - Number(picked.includes(a.slug)) || a.name.localeCompare(b.name)), [projects]);
+  const shown = order.filter((p) => words.every((w) => `${p.name} ${p.platform} ${p.franchise ?? ""}`.toLowerCase().includes(w)));
+  return (
+    <div className="picker">
+      {projects.length > 6 && <input type="search" aria-label="Find a game" placeholder="Find a game" value={q} onChange={(e) => setQ(e.target.value)} />}
+      <ul>
+        {shown.map((p) => {
+          const on = picked.includes(p.slug), done = p.stats && p.stats.matched === p.stats.total;
+          return (
+            <li key={p.slug}>
+              <label className={on ? "pick on" : "pick"}>
+                <input type="checkbox" checked={on} disabled={!on && (picked.length >= MOST || Boolean(p.paused || done))} onChange={() => { feel.press(); set(flip(picked, p.slug)); }} />
+                <Art project={p} />
+                <span><b>{p.name}</b><small>{p.platform}, {p.paused ? "paused" : done ? "finished" : p.stats ? percent(p.stats.matched_bytes, p.stats.total_bytes) : "not synced"}</small></span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {!shown.length && <p className="empty">Nothing matches “{q}”.</p>}
+      {picked.length >= MOST && <p className="muted">That’s the most you can pick at once.</p>}
+    </div>
+  );
+}
+
+function Generate({ meta, me }: { meta?: Meta; me: Me }) {
   const projects = useApi<{ projects: Listed[] }>("/api/projects");
-  const [slug, setSlug] = useState(() => new URLSearchParams(location.search).get("project") ?? "");
-  const [tier, setTier] = useState(3);
+  const { pulse } = useSession();
+  const [{ scope, picked, tiers, budget }, setAll] = useState<Saved>(() => {
+    const asked = new URLSearchParams(location.search).get("project"), old = saved();
+    return { scope: asked ? "pick" : old.scope ?? "any", picked: asked ? [asked] : old.picked ?? [], tiers: old.tiers ?? [], budget: old.budget ?? 10 };
+  });
   const [result, setResult] = useState<{ text: string; copied: boolean }>();
   const { busy, run, message } = useAction();
+  // A new choice makes the old message wrong, so it goes away.
+  const change = (part: Partial<Saved>) => { setAll((now) => ({ ...now, ...part })); setResult(undefined); };
+  const m = pulse?.marathon, marathon = m && marathonPhase(m) === "live" && m.winner ? m : undefined;
 
   return (
     <Load state={projects}>
       {(d) => {
-        const chosen = d.projects.find((p) => p.slug === slug);
-        const open = (chosen ? [chosen] : d.projects).filter((p) => !p.paused)
-          .reduce((n, p) => n + (p.stats?.open_by_tier.slice(0, tier).reduce((a, b) => a + b, 0) ?? 0), 0);
-        const level = meta?.tiers[tier - 1];
+        const chosen = picked.filter((s) => d.projects.some((p) => p.slug === s));
+        const mine = d.projects.filter((p) => isFollowed(me, p));
+        const pool = (scope === "any" ? d.projects : scope === "followed" ? mine : d.projects.filter((p) => chosen.includes(p.slug))).filter((p) => !p.paused);
+        const open = [0, 1, 2, 3, 4, 5].map((i) => pool.reduce((n, p) => n + (p.stats?.open_by_tier[i] ?? 0), 0));
+        const total = open.reduce((n, x, i) => n + (!tiers.length || tiers.includes(i + 1) ? x : 0), 0);
+        const missing = scope === "pick" && !chosen.length ? "Pick at least one game first." : scope === "followed" && !mine.length ? "Follow a game first, or choose another option." : undefined;
+        const hardest = meta?.tiers[Math.max(...tiers) - 1];
+        const names = mine.map((p) => p.name);
+        const scopes: [Scope, string, string][] = [
+          ["any", "Anywhere I’m needed", "We pick a project that has work."],
+          ["followed", "My followed games", mine.length ? `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}` : "You don’t follow any yet."],
+          ["pick", "Select specific games", chosen.length ? `${plural(chosen.length, "game")} selected` : "One or several."],
+        ];
         return (
           <>
+            {marathon && <p className="notice">The <Link href="/marathon">{marathon.winner_name} marathon</Link> is on until {when(marathon.ends_at)}. Until then your AI works on that game first, whatever you pick here.</p>}
             <form className="generate" onSubmit={(e) => {
-              const v = formData(e);
+              e.preventDefault();
+              if (missing) return;
               void run(async () => {
-                const { token } = await api<{ token: string }>("/api/me/tokens", { label: (v.model || "agent").slice(0, 40), project: v.project || undefined, days: 7 });
-                const text = instruction(location.origin, token, v);
+                try { localStorage.setItem(KEY, JSON.stringify({ scope, picked: chosen, tiers, budget })); } catch { /* private mode */ }
+                const { token } = await api<{ token: string }>("/api/me/tokens", { label: "agent", days: 7 });
+                const text = instruction(location.origin, token, { projects: scope === "pick" ? chosen : undefined, followed: scope === "followed", tiers: [...tiers].sort(), budget });
                 const copied = await copyText(text);
                 setResult({ text, copied });
                 feel.done();
               });
             }}>
-              <div className="fields">
-                <label>Project
-                  <select name="project" value={chosen ? slug : ""} onChange={(e) => setSlug(e.target.value)}>
-                    <option value="">Anywhere that needs help</option>
-                    {d.projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}{p.paused ? " (paused)" : ""}</option>)}
-                  </select>
-                </label>
-                <label>How tricky?
-                  <select name="max_tier" value={tier} onChange={(e) => setTier(Number(e.target.value))}>
-                    {(meta?.tiers ?? [1, 2, 3, 4, 5, 6].map((t) => ({ tier: t, name: "" }))).map((t) => <option key={t.tier} value={t.tier}>T{t.tier} {t.name}</option>)}
-                  </select>
-                </label>
-                <label>Stop after
-                  <span className="unit"><input name="budget" type="number" inputMode="numeric" min="1" max="100" defaultValue="10" required /> pieces</span>
-                </label>
-              </div>
-              <p className="muted">{open ? `${num(open)} pieces are open up to this level.` : "Nothing is open at this level right now. Try a harder one or another project."}{level && ` For T${tier}: ${level.recommendation[0]!.toLowerCase()}${level.recommendation.slice(1)}.`}</p>
-              <details>
-                <summary>Share which model you use (optional)</summary>
-                <div className="fields">
-                  <label>Model<input name="model" placeholder="claude-sonnet-5-6" pattern="[A-Za-z0-9][A-Za-z0-9._:\/\-]{0,63}" title="Letters, digits and . _ : / -" autoComplete="off" /></label>
-                  <label>Reasoning effort
-                    <select name="effort"><option value="">Not set</option>{["minimal", "low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}</select>
-                  </label>
+              <fieldset>
+                <legend>Where should your AI help?</legend>
+                <div className="scopes">
+                  {scopes.map(([value, name, note]) => (
+                    <label key={value} className={scope === value ? "pick on" : "pick"}>
+                      <input type="radio" name="scope" checked={scope === value} onChange={() => { feel.press(); change({ scope: value }); }} />
+                      <span><b>{name}</b><small>{note}</small></span>
+                    </label>
+                  ))}
                 </div>
-                <p className="muted">Adds to the public <Link href="/models">model observations</Link>.</p>
-              </details>
-              <button className="large" disabled={busy}>{busy ? "Creating" : result ? "Make a new message" : "Copy my message"}</button>
+                {scope === "pick" && <Pick projects={d.projects} picked={chosen} set={(p) => change({ picked: p })} />}
+                {scope === "followed" && !mine.length && <p className="muted">Press the heart on any game in <Link href="/projects">Projects</Link>.</p>}
+              </fieldset>
+              <fieldset>
+                <legend>How big should the pieces be?</legend>
+                <div className="chips sizes">
+                  <button type="button" className="chip" aria-pressed={!tiers.length} onClick={() => { feel.press(); change({ tiers: [] }); }}>Any size<small>We decide, easiest first</small></button>
+                  {(meta?.tiers ?? []).map((t) => (
+                    <button key={t.tier} type="button" className="chip" aria-pressed={tiers.includes(t.tier)} onClick={() => { feel.press(); const next = flip(tiers, t.tier); change({ tiers: next.length === 6 ? [] : next }); }}>
+                      {t.name}<small>{t.max_bytes ? `up to ${num(t.max_bytes)} bytes` : "the biggest"} · {num(open[t.tier - 1]!)} open</small>
+                    </button>
+                  ))}
+                </div>
+                {hardest && tiers.length > 0 && <p className="muted">For {hardest.name.toLowerCase()} pieces: {hardest.recommendation[0]!.toLowerCase()}{hardest.recommendation.slice(1)}.</p>}
+              </fieldset>
+              <fieldset>
+                <legend>When should it stop?</legend>
+                <div className="row">
+                  <div className="chips">{[3, 10, 25].map((n) => <button key={n} type="button" className="chip" aria-pressed={budget === n} onClick={() => { feel.press(); change({ budget: n }); }}>{n} pieces</button>)}</div>
+                  <label className="unit">or <input type="number" inputMode="numeric" min="1" max="100" required aria-label="Pieces" value={budget || ""} onChange={(e) => change({ budget: Number(e.target.value) })} /></label>
+                </div>
+              </fieldset>
+              <div className="row">
+                <button className="large" disabled={busy || Boolean(missing)}>{busy ? "Creating" : "Copy my message"}</button>
+                <p className="muted" role="status">{missing ?? (total ? `${plural(total, "piece")} to choose from.` : "Nothing is open for this choice right now. Try another size or game.")}</p>
+              </div>
             </form>
             {message}
             {result && (
               <section className="result">
                 <h2>{result.copied ? "Copied! Now paste it to your AI." : "Copy this to your AI"}</h2>
-                <p>Works in Claude Code, Codex or any terminal agent. It holds a private token that lasts 7 days and is shown only now; revoke it any time in <Link href="/account">your account</Link>.</p>
+                <p>Works in Claude Code, Codex or any terminal agent. It holds a private token that lasts 7 days and is shown only now; revoke it any time on <Link href="/account">your page</Link>.</p>
                 <Copy text={result.text} copied={result.copied} label="Copy message" />
               </section>
             )}
@@ -85,26 +148,27 @@ function Generate({ meta }: { meta?: Meta }) {
   );
 }
 
-export function Contribute({ me }: { me: State<Me> }) {
+export function Contribute() {
   useTitle("Contribute");
   const meta = useApi<Meta>("/api/meta");
+  const me: State<Me> = useSession().me;
   return (
     <section className="page wide contribute">
       <h1>Lend a hand</h1>
       <p className="intro">{me.data ? "Press the button, then paste the message into your AI. Not sure about the settings? They’re fine as they are." : "Sign in, copy one message and paste it into your AI. It finds a small piece of a game to rebuild and gets on with it."}</p>
       <p>Your AI pushes each match and opens the pull request for you, unless the project’s own rules say otherwise.</p>
       {meta.data?.intake === "closed" && <p className="notice bad">New work is paused right now.</p>}
-      <div className="card task">{me.data ? <Generate meta={meta.data} /> : me.error ? <SignIn meta={meta.data} /> : <Load state={{}}>{() => null}</Load>}</div>
+      <div className="card task">{me.data ? <Generate meta={meta.data} me={me.data} /> : me.error ? <SignIn meta={meta.data} /> : <Load state={{}}>{() => null}</Load>}</div>
       <section>
         <h2>You’ll need</h2>
         <ul className="needs">
+          <li>A legal copy of the game, on this computer. Nearly every project needs one. We never supply it.</li>
           <li>An AI that works in a terminal, such as <a href="https://claude.com/claude-code" rel="noreferrer">Claude Code</a> or <a href="https://openai.com/codex" rel="noreferrer">Codex</a></li>
           <li>Three free tools: Node 20 or newer, git, and the GitHub CLI, signed in. If one is missing, ask your AI to help you install it.</li>
-          <li>Whatever the project itself needs, sometimes a copy of the game you legally own. We never supply it.</li>
         </ul>
       </section>
       <details>
-        <summary>What the levels mean</summary>
+        <summary>What the sizes mean</summary>
         <p className="muted">Based on function size, and provisional until there are enough results to do better.</p>
         <Table head={["Level", "Name", "Size", "Suggested model"]} empty="Not available."
           rows={(meta.data?.tiers ?? []).map((t) => [`T${t.tier}`, t.name, t.max_bytes ? `up to ${num(t.max_bytes)} bytes` : "no limit", t.recommendation])} />

@@ -43,7 +43,13 @@ Never upgrade the account to a paid plan.
 - Database backup: `npx wrangler d1 export ltd --remote --output backup.sql` (keep it private).
   D1 Time Travel restores recent history: `npx wrangler d1 time-travel restore ltd`.
 - Rolling back code: `npx wrangler rollback`. It does not roll back the schema.
-- Once deployed, never edit `migrations/0001_init.sql`; add a new migration.
+- Never edit a migration that has been applied (`0001`, `0002`); add a new one.
+- Marathons: plan one on the Admin page. Only projects whose `.ltd/manifest.toml` has
+  `[marathon] ready = true` can be voted for. Art is `.ltd/cover.*` and `.ltd/banner.*` in the
+  project repository, shown after an admin approves that revision.
+- `tools/privacy.mjs` runs in every build and in the local pre-push hook. It cannot recognise a
+  real name, so keep names out by hand. Re-create the hook on a new clone:
+  `.git/hooks/pre-push` containing `exec node tools/privacy.mjs`.
 
 ## Documents
 

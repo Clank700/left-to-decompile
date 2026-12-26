@@ -12,7 +12,8 @@ const size = (pattern, gzip = true) =>
 // [what, bytes now, limit in KB]. Raise a limit only on purpose, and say why in the commit.
 const budgets = [
   ["first-load JavaScript (gzip)", size(/^index-.*\.js$/), 95],
-  ["CSS (gzip)", size(/\.css$/), 9],
+  // 9 -> 10: marathon, leaderboards, follows, search, the live corner and project pictures share this one file.
+  ["CSS (gzip)", size(/\.css$/), 10],
   ["fonts", size(/\.woff2$/, false), 55],
 ];
 

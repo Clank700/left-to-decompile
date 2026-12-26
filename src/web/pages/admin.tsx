@@ -1,9 +1,52 @@
+import { useState } from "react";
 import { api, useApi, type Me, type Meta, type State, type Stats } from "../api";
-import { formData, Load, num, percent, Repo, Table, useAction, User, useTitle, when } from "../ui";
+import { ArtFiles, formData, Load, num, percent, Repo, Table, useAction, User, useTitle, when } from "../ui";
 
 interface Row {
   slug: string; name: string; summary: string; status: string; legal_basis: string | null; repo_full_name: string; target: string;
-  compiler: string; maintainer: string; stats: Stats | null; terms_accepted_at: number;
+  compiler: string; maintainer: string; stats: Stats | null; terms_accepted_at: number; last_revision: string | null;
+  marathon_ready: number; art_cover: string | null; art_banner: string | null; art_json: string | null;
+}
+
+/** What visitors see today, to compare with the files above. */
+function Shown({ p }: { p: Row }) {
+  const art = p.art_json ? JSON.parse(p.art_json) as { revision: string; cover: string | null; banner: string | null } : null;
+  if (!art || (!art.cover && !art.banner)) return <p className="muted">No art is public yet.</p>;
+  if (art.revision === p.last_revision) return <p className="muted">This art is public.</p>;
+  return <details><summary>Art that is public now</summary><ArtFiles repo={p.repo_full_name} revision={art.revision} cover={art.cover} banner={art.banner} /></details>;
+}
+
+interface Event { id: number; starts_at: number; ends_at: number; vote_closes_at: number; cancelled: number; winner: string | null; votes: number }
+
+function Marathons() {
+  const state = useApi<{ marathons: Event[] }>("/api/admin/marathons");
+  const { busy, run, message } = useAction();
+  const [asking, ask] = useState<number>();
+  const seconds = (local: string) => Math.floor(new Date(local).getTime() / 1000);
+  return (
+    <section>
+      <h2>Marathons</h2>
+      {message}
+      <form onSubmit={(e) => { const v = formData(e), form = e.currentTarget; void run(async () => { await api("/api/admin/marathons", { starts_at: seconds(v.starts!), vote_closes_at: seconds(v.closes!) }); form.reset(); await state.reload(); }); }}>
+        <div className="fields">
+          <label>Starts, then runs 24 hours<input type="datetime-local" name="starts" required /></label>
+          <label>Voting ends<input type="datetime-local" name="closes" required /></label>
+        </div>
+        <p className="muted">Times are in your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). Voting opens at once.</p>
+        <button disabled={busy}>Plan marathon</button>
+      </form>
+      <Load state={state}>
+        {(d) => <Table head={["Starts", "Voting ends", "Votes", "Game", "State", ""]} empty="None planned."
+          rows={d.marathons.map((m) => {
+            const over = m.ends_at * 1000 < Date.now();
+            return [when(m.starts_at), when(m.vote_closes_at), num(m.votes), m.winner ?? "–", m.cancelled ? "Cancelled" : over ? "Over" : "Planned or running",
+              m.cancelled || over ? "" : asking === m.id
+                ? <span className="row"><button type="button" className="danger" disabled={busy} onClick={() => void run(async () => { await api(`/api/admin/marathons/${m.id}/cancel`, {}); ask(undefined); await state.reload(); })}>Cancel it for good</button><button type="button" className="quiet" onClick={() => ask(undefined)}>Keep</button></span>
+                : <button type="button" className="quiet" onClick={() => ask(m.id)}>Cancel</button>];
+          })} />}
+      </Load>
+    </section>
+  );
 }
 
 function Panel() {
@@ -12,7 +55,10 @@ function Panel() {
   const audit = useApi<{ audit: { actor_id: number | null; action: string; subject: string; at: number }[] }>("/api/admin/audit");
   const { busy, run, message } = useAction();
   const review = (slug: string, body: object) =>
-    void run(async () => { await api(`/api/admin/projects/${slug}`, body); await projects.reload(); await audit.reload(); });
+    void run(async () => {
+      // A refusal can mean the project synced since; show the new state either way.
+      try { await api(`/api/admin/projects/${slug}`, body); } finally { await projects.reload(); await audit.reload(); }
+    });
   const intake = (value: string) => void run(async () => { await api("/api/admin/intake", { intake: value }); location.reload(); });
   return (
     <>
@@ -37,8 +83,17 @@ function Panel() {
                 <dt>Maintainer</dt><dd><User login={p.maintainer} /></dd>
                 <dt>Terms accepted</dt><dd>{when(p.terms_accepted_at)}</dd>
                 <dt>Progress</dt><dd>{p.stats ? `${percent(p.stats.matched_bytes, p.stats.total_bytes)} matched of ${num(p.stats.total)} functions` : "not synced"}</dd>
+                <dt>Marathons</dt><dd>{p.marathon_ready ? "opted in" : "not opted in"}</dd>
+                <dt>Revision</dt><dd><code>{p.last_revision?.slice(0, 10) ?? "–"}</code></dd>
               </dl>
-              <form onSubmit={(e) => { const v = formData(e); review(p.slug, { decision: "approve", legal_basis: v.basis, note: v.note || undefined }); }}>
+              {(p.art_cover || p.art_banner) && p.last_revision && (
+                <>
+                  <h3>Art at this revision</h3>
+                  <ArtFiles repo={p.repo_full_name} revision={p.last_revision} cover={p.art_cover} banner={p.art_banner} />
+                </>
+              )}
+              <Shown p={p} />
+              <form onSubmit={(e) => { const v = formData(e); review(p.slug, { decision: "approve", revision: p.last_revision ?? undefined, legal_basis: v.basis, note: v.note || undefined }); }}>
                 <div className="fields">
                   <label>Legal basis
                     <select name="basis" required defaultValue={p.legal_basis ?? ""}>
@@ -49,7 +104,7 @@ function Panel() {
                   <label>Note to maintainer<input name="note" maxLength={280} /></label>
                 </div>
                 <div className="row">
-                  <button disabled={busy}>Approve</button>
+                  <button disabled={busy}>{p.status === "approved" ? "Approve again" : "Approve"}</button>
                   {(["reject", "suspend"] as const).map((decision) => (
                     <button key={decision} type="button" className="quiet" disabled={busy} onClick={(e) => {
                       const note = String(new FormData(e.currentTarget.form!).get("note") ?? "");
@@ -62,6 +117,7 @@ function Panel() {
           ))}</> : <p className="empty">No projects registered.</p>}
         </Load>
       </section>
+      <Marathons />
       <section>
         <h2>Suspend or restore a contributor</h2>
         <form onSubmit={(e) => { const v = formData(e); void run(async () => { await api(`/api/admin/users/${v.login}`, { suspended: v.action === "suspend" }); await audit.reload(); }); }}>

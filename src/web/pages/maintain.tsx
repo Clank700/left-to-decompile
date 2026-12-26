@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { api, useApi, type Me, type Meta, type State, type Stats } from "../api";
-import { bytes, Copy, formData, Load, num, percent, Repo, Status, Table, useAction, User, useTitle } from "../ui";
+import { ArtFiles, bytes, Copy, formData, Load, num, percent, Repo, Status, Table, useAction, User, useTitle } from "../ui";
 import { Field } from "../field";
 import { SignIn } from "./contribute";
 
 interface Mine {
   slug: string; name: string; status: string; review_note: string | null; paused: number; lock_unit: number; max_active_tasks: number;
   repo_full_name: string; target: string; last_revision: string | null; stats: Stats | null;
+  marathon_ready: number; franchise: string | null; art_cover: string | null; art_banner: string | null;
 }
 
 const onboarding = (slug: string, target: string) =>
@@ -44,6 +45,41 @@ const Setup = ({ n, title, done, children }: { n: number; title: string; done: b
     <span className="n" aria-hidden="true">{done ? "✓" : n}</span>
     <div><h4>{title}{done && <span className="sr"> (done)</span>}</h4>{children}</div>
   </li>
+);
+
+/** Everything here lives in the repository, so the site needs no uploads. */
+const Extras = ({ p }: { p: Mine }) => (
+  <>
+    <h3>Pictures and marathons</h3>
+    <ul className="controls">
+      <li>
+        <div>
+          <p><b>Cover: {p.art_cover ? `cover.${p.art_cover} found` : "none yet"}. Banner: {p.art_banner ? `banner.${p.art_banner} found` : "none yet"}.</b>
+            Until you add some, your project gets a generated picture. There is no upload here: put the files in your repository and sync.</p>
+          <ul className="needs">
+            <li><code>.ltd/cover.png</code>, upright 3:4, about 600×800, under 300 KB</li>
+            <li><code>.ltd/banner.png</code>, wide 3:1, about 1500×500, under 500 KB</li>
+            <li>PNG, JPG (<code>.jpg</code>) or WebP, and only pictures you have the right to publish</li>
+            <li>A site admin looks at new art before visitors see it, each time it changes</li>
+          </ul>
+          {p.last_revision && (p.art_cover || p.art_banner) && <ArtFiles repo={p.repo_full_name} revision={p.last_revision} cover={p.art_cover} banner={p.art_banner} />}
+        </div>
+      </li>
+      <li>
+        <div>
+          <p><b>{p.marathon_ready ? "In the running for marathons" : "Not taking part in marathons"}</b>
+            For 24 hours every AI on this site works on one game that people voted for. Opt in only if you can review that many pull requests. {p.marathon_ready ? "To leave, set this to false" : "To join, add this"} in <code>.ltd/manifest.toml</code> and sync.</p>
+          <pre className="source"><code>[marathon]{"\n"}ready = {p.marathon_ready ? "false" : "true"}</code></pre>
+        </div>
+      </li>
+      <li>
+        <div>
+          <p><b>{p.franchise ? `Series: ${p.franchise}` : "No series set"}</b>
+            People can follow every game in a series. Set <code>franchise = "Series name"</code> under <code>[project]</code> in the same file.</p>
+        </div>
+      </li>
+    </ul>
+  </>
 );
 
 function Manage({ p, reload }: { p: Mine; reload: () => Promise<void> }) {
@@ -108,6 +144,7 @@ function Manage({ p, reload }: { p: Mine; reload: () => Promise<void> }) {
           </form>
         </li>
       </ul>
+      <Extras p={p} />
       {submitted && <details><summary>Integration and sync token</summary>{setup}</details>}
     </section>
   );

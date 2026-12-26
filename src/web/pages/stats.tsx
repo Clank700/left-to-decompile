@@ -3,7 +3,8 @@ import { Link, useLocation } from "wouter";
 import { useApi, type Listed } from "../api";
 import { Days } from "../charts";
 import { Field } from "../field";
-import { ago, bytes, Figure, Load, num, percent, plural, Status, Table, User, useTitle, when } from "../ui";
+import { useSession } from "../session";
+import { ago, asWindow, bytes, Figure, Load, num, percent, plural, Segmented, Status, Table, useQuery, User, useTitle, when, WINDOWS } from "../ui";
 
 function Section({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   useTitle(title);
@@ -24,18 +25,21 @@ function Section({ title, intro, children }: { title: string; intro?: ReactNode;
 
 export interface Overview {
   upstream: { projects: number; completed: number; functions: number; matched_functions: number; bytes: number; matched_bytes: number };
-  ltd: { contributors: number; functions: number; bytes: number; prs: number; self_accepted: number; daily: { day: string; functions: number; bytes: number }[] };
+  ltd: { contributors: number; functions: number; bytes: number; prs: number; breakthroughs: number; daily: { day: string; functions: number; bytes: number }[] };
   reserved: number;
   awaiting_review: number;
 }
 
 export function Stats() {
+  const [query, set] = useQuery(), window = asWindow(query.get("window"));
+  // The whole-site figures do not depend on the window, so they stay put while it changes.
   const state = useApi<Overview>("/api/stats");
+  const credit = useApi<Overview>(window === "all" ? "/api/stats" : `/api/stats?window=${window}`);
   const projects = useApi<{ projects: Listed[] }>("/api/projects");
   return (
     <Section title="Stats">
       <Load state={state}>
-        {({ upstream: u, ltd, reserved, awaiting_review }) => (
+        {({ upstream: u, reserved, awaiting_review }) => (
           <>
             <section className="card totals" aria-labelledby="up">
               <div>
@@ -59,18 +63,22 @@ export function Stats() {
                 <h2 id="ltd">Through Left to Decompile</h2>
                 <p>Only work handed out here, accepted by its project and credited.</p>
               </div>
+              <Segmented label="Time span" options={WINDOWS} value={window} onChange={(w) => set("window", w === "all" ? null : w)} />
+              <Load state={credit}>{({ ltd }) => <>
               <dl className="figures">
                 <Figure value={num(ltd.contributors)} label={ltd.contributors === 1 ? "contributor" : "contributors"} />
                 <Figure value={bytes(ltd.bytes)} label="rebuilt" />
                 <Figure value={num(ltd.functions)} label={ltd.functions === 1 ? "function" : "functions"} />
                 <Figure value={num(ltd.prs)} label={ltd.prs === 1 ? "pull request" : "pull requests"} />
+                <Figure value={num(ltd.breakthroughs)} label={ltd.breakthroughs === 1 ? "breakthrough" : "breakthroughs"} />
               </dl>
               {ltd.daily.length ? (
                 <>
                   <Days label="Bytes credited per day." readings={ltd.daily.map((d) => ({ day: d.day, value: d.bytes, text: `${bytes(d.bytes)}, ${plural(d.functions, "function")}` }))} />
-                  <p className="fine">Bytes credited per day, last 90 days at most.{ltd.self_accepted > 0 && ` ${plural(ltd.self_accepted, "function was", "functions were")} accepted by a maintainer on their own project and left off the People page.`}</p>
+                  <p className="fine">Bytes credited per day, last 90 days at most. {BREAKTHROUGH}</p>
                 </>
-              ) : <p className="fine">Nothing merged yet. The first credited match starts this graph.</p>}
+              ) : <p className="fine">{window === "all" ? "Nothing merged yet. The first credited match starts this graph." : "Nothing merged in this time. Try a longer one."}</p>}
+              </>}</Load>
             </section>
 
             <div className="columns">
@@ -119,15 +127,60 @@ export function Activity() {
   );
 }
 
+const BREAKTHROUGH = "A breakthrough is a piece that at least two other people had tried and given up on.";
+
+type Person = { login: string; avatar_url: string | null; functions: number; bytes: number; prs: number; projects: number; breakthroughs: number };
+const CATEGORIES = [["bytes", "Bytes"], ["functions", "Functions"], ["projects", "Projects"], ["breakthroughs", "Breakthroughs"]] as const;
+type Category = (typeof CATEGORIES)[number][0];
+
+const Avatar = ({ user }: { user: { login: string; avatar_url: string | null } }) => (
+  <span className="avatar" aria-hidden="true">{user.avatar_url ? <img src={user.avatar_url} alt="" width="40" height="40" loading="lazy" /> : user.login[0]!.toUpperCase()}</span>
+);
+
 export function Leaderboard() {
-  const state = useApi<{ leaderboard: { login: string; functions: number; bytes: number; prs: number; projects: number }[] }>("/api/leaderboard");
+  const [query, set] = useQuery();
+  const by: Category = CATEGORIES.find(([c]) => c === query.get("category"))?.[0] ?? "bytes";
+  const window = asWindow(query.get("window")), project = query.get("project"), q = query.get("q") ?? "";
+  const params = new URLSearchParams({ ...(by !== "bytes" && { category: by }), ...(window !== "all" && { window }), ...(project && { project }) });
+  const state = useApi<{ leaderboard: Person[] }>(`/api/leaderboard${params.size ? `?${params}` : ""}`);
+  const projects = useApi<{ projects: Listed[] }>("/api/projects").data?.projects ?? [];
+  const me = useSession().me.data?.login;
+  const show = (r: Person, c: Category) => ({ bytes: bytes(r.bytes), functions: plural(r.functions, "function"), projects: plural(r.projects, "project"), breakthroughs: plural(r.breakthroughs, "breakthrough") })[c];
   return (
-    <Section title="People" intro="Merged matches only, most bytes first. Maintainers accepting their own work don’t count here.">
+    <Section title="People" intro="Everyone whose matches were merged.">
+      <div className="board-tools">
+        <Segmented label="Rank by" options={CATEGORIES} value={by} onChange={(c) => set("category", c === "bytes" ? null : c)} />
+        <Segmented label="Time span" options={WINDOWS} value={window} onChange={(w) => set("window", w === "all" ? null : w)} />
+        {projects.length > 1 && (
+          <select aria-label="Game" value={project ?? ""} onChange={(e) => set("project", e.target.value)}>
+            <option value="">All games</option>{projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
+          </select>
+        )}
+      </div>
+      {by === "breakthroughs" && <p className="fine">{BREAKTHROUGH}</p>}
       <Load state={state}>
-        {(d) => {
-          const most = d.leaderboard[0]?.bytes ?? 1;
-          return <Table head={["Contributor", "", "Matched", "Functions", "Pull requests", "Projects"]} empty={<>No one yet. The first merged match opens this list. <Link href="/contribute">Start contributing</Link></>}
-            rows={d.leaderboard.map((r) => [<User login={r.login} />, <span className="bar"><i style={{ width: `${(100 * r.bytes) / most}%` }} /></span>, bytes(r.bytes), num(r.functions), num(r.prs), num(r.projects)])} />;
+        {({ leaderboard: all }) => {
+          if (!all.length) return <p className="empty">{window === "all" && !project && by === "bytes" ? <>No one yet. The first merged match opens this list. <Link href="/contribute">Start contributing</Link></> : "No one in this view yet."}</p>;
+          const most = Math.max(1, all[0]![by]);
+          const rows = all.map((r, i) => ({ r, i })).filter(({ r }) => r.login.toLowerCase().includes(q.trim().toLowerCase()));
+          return (
+            <>
+              {all.length > 10 && <input type="search" className="narrow" aria-label="Find a person" placeholder="Find a person" value={q} onChange={(e) => set("q", e.target.value)} />}
+              <ol className="board" key={`${by}${window}${project}`}>
+                {rows.map(({ r, i }) => (
+                  <li key={r.login} className={r.login === me ? "me" : undefined}>
+                    <span className="place">{i + 1}</span>
+                    <Avatar user={r} />
+                    <span className="who"><Link href={`/u/${r.login}`}>{r.login}</Link>{r.login === me && " (you)"}
+                      <small>{CATEGORIES.filter(([c]) => c !== by && (c !== "breakthroughs" || r.breakthroughs > 0)).map(([c]) => show(r, c)).join(" · ")}</small></span>
+                    <b>{show(r, by)}</b>
+                    <span className="bar" aria-hidden="true"><i style={{ width: `${(100 * r[by]) / most}%` }} /></span>
+                  </li>
+                ))}
+              </ol>
+              {!rows.length && <p className="empty">Nobody here matches “{q}”.</p>}
+            </>
+          );
         }}
       </Load>
     </Section>
@@ -153,7 +206,7 @@ function Interval({ hits, n }: { hits: number; n: number }) {
 
 export function Models() {
   const state = useApi<{
-    attempts: { model: string; effort: string | null; tier: number; arch: string; compiler: string; matched: number; failed: number; avg_seconds: number | null; avg_tokens: number | null }[];
+    attempts: { model: string; effort: string | null; agent: string | null; tier: number; arch: string; compiler: string; matched: number; failed: number; avg_seconds: number | null; avg_tokens: number | null }[];
     accepted: { model: string; tier: number; functions: number; bytes: number }[];
   }>("/api/models");
   return (
@@ -162,10 +215,10 @@ export function Models() {
         {(d) => (
           <>
             <h2>Reported attempts</h2>
-            <Table head={["Model", "Effort", "Level", "Attempts", "Reported matched", "Likely range (95%)", "CPU", "Compiler", "Avg time", "Avg tokens"]} empty="No attempts recorded yet."
+            <Table head={["Model", "Effort", "Tool", "Level", "Attempts", "Reported matched", "Likely range (95%)", "CPU", "Compiler", "Avg time", "Avg tokens"]} empty="No attempts recorded yet."
               rows={[...d.attempts].sort((a, b) => b.matched + b.failed - a.matched - a.failed).map((a) => {
                 const n = a.matched + a.failed;
-                return [a.model, a.effort ?? "–", `T${a.tier}`, num(n), `${num(a.matched)} (${percent(a.matched, n)})`, <Interval hits={a.matched} n={n} />, a.arch, a.compiler,
+                return [a.model, a.effort ?? "–", a.agent ?? "–", `T${a.tier}`, num(n), `${num(a.matched)} (${percent(a.matched, n)})`, <Interval hits={a.matched} n={n} />, a.arch, a.compiler,
                   a.avg_seconds ? `${num(Math.round(a.avg_seconds))} s` : "–", a.avg_tokens ? num(Math.round(a.avg_tokens)) : "–"];
               })} />
             {d.attempts.length > 0 && <p className="fine">The bar is where the true rate plausibly lies; the tick is the reported rate. Few attempts make a wide bar.</p>}
@@ -182,7 +235,7 @@ export function Models() {
 export function Profile({ login }: { login: string }) {
   const state = useApi<{
     user: { login: string; avatar_url: string | null };
-    projects: { slug: string; name: string; functions: number; bytes: number; prs: number; self_accepted: number }[];
+    projects: { slug: string; name: string; functions: number; bytes: number; prs: number }[];
     tiers: { tier: number; functions: number; bytes: number }[];
     months: { month: string; functions: number; bytes: number }[];
   }>(`/api/users/${encodeURIComponent(login)}`);
@@ -206,8 +259,8 @@ export function Profile({ login }: { login: string }) {
                     </dl>
                   </section>
                   <h2>Projects</h2>
-                  <Table head={["Project", "Matched", "Functions", "Pull requests", "Self-accepted"]} empty=""
-                    rows={d.projects.map((p) => [<Link href={`/projects/${p.slug}`}>{p.name}</Link>, bytes(p.bytes), num(p.functions), num(p.prs), num(p.self_accepted)])} />
+                  <Table head={["Project", "Matched", "Functions", "Pull requests"]} empty=""
+                    rows={d.projects.map((p) => [<Link href={`/projects/${p.slug}`}>{p.name}</Link>, bytes(p.bytes), num(p.functions), num(p.prs)])} />
                   <div className="columns">
                     <section>
                       <h2>By month</h2>

@@ -425,6 +425,14 @@ describe("community features", () => {
     expect((await call("/api/pulse")).data.working.agents).toBe(2);
   });
 
+  it("replaces the oldest agent token instead of refusing a new one", async () => {
+    const tokens: string[] = [];
+    for (let i = 0; i < 11; i++)
+      tokens.push((await call("/api/me/tokens", { cookie: alice.cookie, body: { label: "t" } })).data.token);
+    expect((await call("/api/agent/status", { token: alice.agent })).status).toBe(401);
+    expect((await call("/api/agent/status", { token: tokens.at(-1)! })).status).toBe(200);
+  });
+
   it("counts breakthroughs and maintainers on the leaderboard", async () => {
     const owner = maintainer;
     await call(`/api/sync/${p.slug}/report`, { token: p.sync, body: report([fn(1)]) });

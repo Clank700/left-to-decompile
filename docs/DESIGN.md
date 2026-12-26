@@ -21,6 +21,26 @@ uses the header switch.
   newer reading. Never interpolate beyond, pad or invent readings.
 - Upstream totals and LTD credit are always shown separately.
 
+**Pictures** (`art.tsx`)
+- A project shows its own cover (3:4) and banner (3:1) once an admin approved them. Until
+  then, or if a file fails to load, it gets a generated creature made of bytes, always the
+  same for the same slug. Games in one franchise share a hue. Orange hues are never used.
+- Never add stock or real game art to stand in for a missing picture.
+
+**Alive, honestly** (`live.tsx`, `useLive` in `api.ts`)
+- A line docked in the header (never floating over content) shows real numbers from `/api/pulse`, and "Quiet right now" when there are none.
+- Live data refreshes at most once a minute, only in a visible tab, and stops after ten
+  minutes without input. Countdowns run in the browser. Keep it that way: the free plan
+  pays for every request.
+- Marathon states come from the server, but a passed deadline moves the page on at once.
+  "Paused" and "no playable game" get plain words and no countdown.
+
+**Finding things**
+- One search box (`/` or Ctrl+K) for games, consoles, series, people and pages.
+- Filters, time spans and rankings live in the address (`useQuery`), so views can be shared.
+- A project card is one link with a heart and a Help button, and stays under 200 px tall.
+- Milestones are plain facts with the date they were reached, next to the following step.
+
 **Feel** (`feel.ts`)
 - Sounds are synthesised in Web Audio: soft mallet taps in a pentatonic scale, no files.
   They play only when the visitor touches the field, plays the byte game or copies
@@ -31,7 +51,8 @@ uses the header switch.
   `prefers-reduced-motion` turns all of it off.
 
 **Speed.** No chart, animation or audio library. Canvas work stops off screen and drops to
-about 15 frames a second when idle. Docs, Maintain and Admin load on demand.
+about 15 frames a second when idle. Only Home, Projects and Contribute are in
+the first download; `tools/budget.mjs` guards its size.
 
 **Byte game** (`pages/home.tsx`) uses real output of clang 22.1.8
 `--target=thumbv7m-none-eabi -mthumb -O2`. Recompile before changing a round.
@@ -39,4 +60,6 @@ about 15 frames a second when idle. Docs, Maintain and Admin load on demand.
 **Rules**
 - CSP is `default-src 'self'`: no inline assets, no `style=""` in raw HTML, no injected
   `<style>`. React's `style` prop is fine.
+- The heading bytes show either a letter or a number from one switch (`Byte` in `home.tsx`).
+  Do not animate the two separately: that is how they once overlapped.
 - No badges, medals, XP or ranks. Model data stays "observations", ordered by sample size.

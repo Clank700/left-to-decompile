@@ -2,17 +2,25 @@ import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Link, Route, Router, Switch, useLocation, type AroundNavHandler } from "wouter";
-import { useApi, type Me } from "./api";
-import { Account } from "./pages/account";
 import { Contribute } from "./pages/contribute";
 import { Home } from "./pages/home";
 import { ProjectPage, Projects } from "./pages/projects";
-import { Activity, Leaderboard, Models, Profile, Stats } from "./pages/stats";
 import { feel } from "./feel";
+import { Live } from "./live";
+import { SessionProvider, useSession } from "./session";
 import { Load, reducedMotion, useTitle } from "./ui";
 import "./style.css";
 
 // Occasional pages stay out of the first download.
+const Account = lazy(() => import("./pages/account"));
+const Marathon = lazy(() => import("./pages/marathon"));
+const Search = lazy(() => import("./search"));
+const stats = () => import("./pages/stats");
+const Stats = lazy(() => stats().then((m) => ({ default: m.Stats })));
+const Activity = lazy(() => stats().then((m) => ({ default: m.Activity })));
+const Leaderboard = lazy(() => stats().then((m) => ({ default: m.Leaderboard })));
+const Models = lazy(() => stats().then((m) => ({ default: m.Models })));
+const Profile = lazy(() => stats().then((m) => ({ default: m.Profile })));
 const Maintain = lazy(() => import("./pages/maintain"));
 const Admin = lazy(() => import("./pages/admin"));
 const Docs = lazy(() => import("./pages/docs"));
@@ -42,7 +50,8 @@ function Mark() {
   );
 }
 
-function Header({ me }: { me?: Me }) {
+function Header() {
+  const me = useSession().me.data;
   const [at] = useLocation();
   const item = (href: string, name: string, on = at.startsWith(href)) => (
     <Link href={href} aria-current={on ? "page" : undefined}>{name}</Link>
@@ -52,11 +61,13 @@ function Header({ me }: { me?: Me }) {
       <Link href="/" className="wordmark" aria-label="Left to Decompile, home"><Mark /><span>Left to Decompile</span></Link>
       <nav aria-label="Main">
         {item("/projects", "Projects")}
+        {item("/marathon", "Marathon")}
         {item("/stats", "Stats", STATS.some((p) => at.startsWith(p)))}
         {item("/maintain", "Maintain")}
-        {item("/docs", "Docs")}
-        {me?.admin && item("/admin", "Admin")}
+        <span className="roomy">{item("/docs", "Docs")}{me?.admin && item("/admin", "Admin")}</span>
+        <SearchButton />
       </nav>
+      <Live />
       <div className="you">
         <Feel />
         <Theme />
@@ -68,6 +79,27 @@ function Header({ me }: { me?: Me }) {
         )}
       </div>
     </header>
+  );
+}
+
+/** Opens with a press, "/" or Ctrl+K. */
+function SearchButton() {
+  const [open, set] = useState(false);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = e.target instanceof Element && e.target.closest("input, select, textarea, dialog");
+      if ((e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); set(true); }
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+  return (
+    <>
+      <button type="button" className="theme find" aria-label="Search" aria-keyshortcuts="/ Control+K" title="Search ( / )" onClick={() => set(true)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.3" /><path d="m12.8 12.8 4 4" /></svg>
+      </button>
+      {open && <Suspense><Search close={() => set(false)} /></Suspense>}
+    </>
   );
 }
 
@@ -117,7 +149,7 @@ function NotFound() {
 }
 
 function App() {
-  const me = useApi<Me>("/api/me");
+  const { me } = useSession();
   const [, navigate] = useLocation();
 
   // Sign-in always lands on /contribute; go back to where the visitor started.
@@ -131,15 +163,16 @@ function App() {
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
-      <Header me={me.data} />
+      <Header />
       <main id="main" tabIndex={-1}>
         <Suspense fallback={<Load state={{}}>{() => null}</Load>}>
           <Switch>
             <Route path="/" component={Home} />
             <Route path="/projects" component={Projects} />
             <Route path="/projects/:slug">{(p) => <ProjectPage key={p.slug} slug={p.slug} />}</Route>
-            <Route path="/contribute"><Contribute me={me} /></Route>
-            <Route path="/account"><Account me={me} /></Route>
+            <Route path="/contribute"><Contribute /></Route>
+            <Route path="/account"><Account /></Route>
+            <Route path="/marathon"><Marathon /></Route>
             <Route path="/stats" component={Stats} />
             <Route path="/activity" component={Activity} />
             <Route path="/leaderboard" component={Leaderboard} />
@@ -156,12 +189,12 @@ function App() {
       </main>
       <footer>
         <p>Free, and in alpha. Left to Decompile hosts no game code, binaries or assets.</p>
-        <nav aria-label="Footer"><Link href="/legal">Legal and privacy</Link><Link href="/docs">Docs</Link></nav>
+        <nav aria-label="Footer"><Link href="/legal">Legal and privacy</Link><Link href="/docs">Docs</Link>{me.data?.admin && <Link href="/admin">Admin</Link>}</nav>
       </footer>
     </>
   );
 }
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode><Router aroundNav={aroundNav}><App /></Router></StrictMode>,
+  <StrictMode><Router aroundNav={aroundNav}><SessionProvider><App /></SessionProvider></Router></StrictMode>,
 );

@@ -1,34 +1,45 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useApi, type Listed } from "../api";
+import { Art } from "../art";
 import { feel } from "../feel";
 import { Field } from "../field";
-import { bytes, Load, useCount, useTitle } from "../ui";
+import { useSession } from "../session";
+import { bytes, Countdown, Load, marathonPhase, nextChange, reducedMotion, useCount, useTitle } from "../ui";
 import { Cards } from "./projects";
 import type { Overview } from "./stats";
 
-/** Each letter starts as the ASCII byte it is stored as, then resolves. Hovering shows it again. */
-function Decode({ text, from = 0 }: { text: string; from?: number }) {
+/**
+ * One character that shows either its letter or the ASCII byte it is stored as. A single
+ * switch decides which, so the two can never be on screen together.
+ */
+function Byte({ c, delay }: { c: string; delay: number }) {
+  const [raw, setRaw] = useState(!reducedMotion());
+  const timer = useRef(0);
+  const settle = (ms: number) => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setRaw(false), ms);
+  };
+  useEffect(() => { settle(delay); return () => clearTimeout(timer.current); }, [delay]);
+  const show = (e: PointerEvent) => {
+    clearTimeout(timer.current);
+    setRaw(true);
+    feel.brush(c.charCodeAt(0) / 26 % 1);
+    // A finger may never report leaving, so a tap always finds its way back.
+    if (e.pointerType !== "mouse") settle(700);
+  };
   return (
-    <>
-      <span className="sr">{text}</span>
-      <span aria-hidden="true">
-        {text.split(" ").map((word, w, all) => {
-          const before = from + all.slice(0, w).join(" ").length + (w ? 1 : 0);
-          return (
-            <span key={w}>{w > 0 && " "}
-              <span className="word">
-                {[...word].map((c, i) => (
-                  <span key={i} className="byte" data-hex={c.charCodeAt(0).toString(16)} style={{ "--d": `${250 + (before + i) * 65}ms` } as CSSProperties}><span>{c}</span></span>
-                ))}
-              </span>
-            </span>
-          );
-        })}
-      </span>
-    </>
+    <span className={raw ? "byte raw" : "byte"} data-hex={raw ? c.charCodeAt(0).toString(16) : undefined}
+      onPointerEnter={show} onPointerLeave={(e) => { if (e.pointerType === "mouse") settle(180); }}><span>{c}</span></span>
   );
 }
+
+const Decode = ({ text }: { text: string }) => {
+  let n = 0;
+  return text.split(" ").map((word, w) => (
+    <Fragment key={w}>{w > 0 && " "}<span className="word">{[...word].map((c, i) => <Byte key={i} c={c} delay={250 + n++ * 65} />)}</span></Fragment>
+  ));
+};
 
 /** Counts down from every byte to the ones still unmatched. */
 function Counting({ all, left }: { all: number; left: number }) {
@@ -47,7 +58,7 @@ function Hero({ projects }: { projects?: Listed[] }) {
   return (
     <section className="hero">
       <div className="pitch">
-        <h1>Help save old games, <Decode text="byte by byte" /></h1>
+        <h1 aria-label="Help save old games, byte by byte">Help save old games, <Decode text="byte by byte" /></h1>
         <p>A game’s original code is often lost. Volunteers rebuild it, one small piece at a time, and your AI assistant can do some of that work for you. You don’t need to be a programmer.</p>
         <p className="row"><Link className="button large" href="/contribute">Start helping</Link><a className="button large quiet" href="#matching">Play with it first</a></p>
       </div>
@@ -124,11 +135,38 @@ function Matching() {
 const QUESTIONS: [string, ReactNode][] = [
   ["What does “decompile” mean?", "A game is sold as long lists of numbers that a console can run, not as the code people wrote. Decompiling means writing that code again. When the new code turns into exactly the same numbers, we know it is right."],
   ["Do I have to understand any code?", "No. Your AI writes it, a computer checks it, and the people who run each project have the final say. You paste one instruction and answer your AI’s questions."],
-  ["What do I need?", <>A computer, a free GitHub account and an AI that can work in a terminal, such as Claude Code or Codex. If a tool is missing, ask the AI to help you install it. <Link href="/contribute">See the list</Link></>],
+  ["What do I need?", <>A computer, a free GitHub account, an AI that can work in a terminal, such as Claude Code or Codex, and for nearly every game your own legal copy of it on that computer. If a tool is missing, ask the AI to help you install it. <Link href="/contribute">See the list</Link></>],
   ["What does it cost?", "This site is free. Your AI runs on the plan you already have, and you decide how much it does before it stops."],
   ["Is it safe for my computer?", "Your AI will run project code written by other people. Our instruction tells it to ask you before the first build and to keep your personal files out of reach. If you want to be extra careful, use a separate user account."],
   ["Is it legal?", "We only list projects that are original, openly licensed or authorised, and a person checks that first. We never host or hand out games."],
 ];
+
+/** Work to do first, nearest to done first; six are enough here. */
+const needy = (all: Listed[]) => {
+  const rank = (p: Listed) => (p.paused || !p.stats?.total_bytes ? -1 : p.stats.matched === p.stats.total ? -0.5 : p.stats.matched_bytes / p.stats.total_bytes);
+  return [...all].sort((a, b) => rank(b) - rank(a)).slice(0, 6);
+};
+
+/** The next or running marathon, if there is one. */
+function Event({ projects }: { projects?: Listed[] }) {
+  const m = useSession().pulse?.marathon;
+  if (!m) return null;
+  const phase = marathonPhase(m), game = projects?.find((p) => p.slug === m.winner);
+  if (phase === "ended") return null;
+  return (
+    <section className="band">
+      <Link href="/marathon" className={`event ${phase}`}>
+        {game && <Art project={game} kind="banner" />}
+        <span className="event-text">
+          <b>{phase === "live" ? <><i className="beat" />Marathon on now</> : "24-hour marathon"}</b>
+          <strong>{phase === "voting" ? "Which game goes next? You decide." : m.winner_name ?? "No game was picked"}</strong>
+          <span className="button">{phase === "voting" ? "Vote" : phase === "live" ? "Join in" : "See the plan"}</span>
+        </span>
+        <span className="event-time"><small>{{ voting: "Voting ends in", scheduled: "Starts in", live: "Time left" }[phase]}</small><Countdown to={nextChange(m)} /></span>
+      </Link>
+    </section>
+  );
+}
 
 export function Home() {
   useTitle();
@@ -138,9 +176,10 @@ export function Home() {
     <>
       {failed && <p className="notice bad" role="alert">Sign-in didn’t finish. <a href="/auth/login">Try again</a></p>}
       <Hero projects={projects.data?.projects} />
+      <Event projects={projects.data?.projects} />
       <section className="band">
         <div className="band-head"><h2>Projects that need you</h2><Link href="/projects">All projects</Link></div>
-        <Load state={projects}>{(d) => <Cards projects={d.projects} />}</Load>
+        <Load state={projects}>{(d) => <Cards projects={needy(d.projects)} />}</Load>
       </section>
       <Matching />
       <section className="band steps">

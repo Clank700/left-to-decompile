@@ -62,8 +62,8 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
       keys.forEach(([, i], r) => (rank[i] = r));
     };
 
-    const paint = (t: number) => {
-      const age = still ? 1 : Math.min(1, (t - born) / (live ? 1500 : 900));
+    const paint = (t: number, done = false) => {
+      const age = still || done ? 1 : Math.min(1, (t - born) / (live ? 1500 : 900));
       const front = age === 1 ? lit : lit * (1 - (1 - age) ** 3);
       ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
       const ox = rise ? canvas.clientWidth - cols * size : 0, oy = (canvas.clientHeight - rows * size) * (rise ? 1 : 0.5);
@@ -133,7 +133,13 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
       wake();
     };
 
-    const resize = new ResizeObserver(() => { layout(); if (visible) paint(performance.now()); });
+    const resize = new ResizeObserver(() => {
+      layout();
+      const box = canvas.getBoundingClientRect(), near = box.top < innerHeight && box.bottom > 0;
+      if (visible) paint(performance.now());
+      // Sizing a canvas empties it. Off screen, draw the finished field so it is never blank.
+      else if (born || !near) paint(0, true);
+    });
     const seen = new IntersectionObserver(([e]) => { visible = e!.isIntersecting; if (visible) wake(); });
     const themed = new MutationObserver(theme);
     const move = (e: PointerEvent) => {

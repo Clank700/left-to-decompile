@@ -17,7 +17,18 @@ export async function mintToken(
     .prepare("SELECT COUNT(*) AS n FROM tokens WHERE user_id = ? AND kind = ? AND revoked_at IS NULL AND expires_at > ?")
     .bind(userId, kind, now())
     .first<number>("n");
-  if ((live ?? 0) >= LIMITS.tokensPerUser) throw new ApiError(429, "too_many_tokens", "Revoke an unused token first.");
+  if ((live ?? 0) >= LIMITS.tokensPerUser) {
+    // Every "copy my message" makes an agent token, so the oldest one gives way. Sync
+    // tokens sit in project CI and are only ever revoked on purpose.
+    if (kind === "sync") throw new ApiError(429, "too_many_tokens", "Revoke an unused token first.");
+    await db
+      .prepare(
+        `UPDATE tokens SET revoked_at = ?1 WHERE id = (SELECT id FROM tokens
+         WHERE user_id = ?2 AND kind = 'agent' AND revoked_at IS NULL AND expires_at > ?1 ORDER BY created_at, id LIMIT 1)`,
+      )
+      .bind(now(), userId)
+      .run();
+  }
   const token = `ltd_${kind}_${randomToken()}`;
   const expires = now() + days * 86400;
   await db

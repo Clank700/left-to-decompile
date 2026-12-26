@@ -58,7 +58,7 @@ function Tip({ x, reading, live }: { x: number; reading: Reading; live: boolean 
  * 30 days, so a new project shows room to grow instead of one stretched value. The
  * dashed tail means "no newer reading".
  */
-export function Progress({ readings, label, large = false }: { readings: Reading[]; label: string; large?: boolean }) {
+export function Progress({ readings, label, large = false, small = false }: { readings: Reading[]; label: string; large?: boolean; small?: boolean }) {
   const id = useId();
   const [ref, seen] = useSeen();
   const [zoom, setZoom] = useState(false);
@@ -77,7 +77,7 @@ export function Progress({ readings, label, large = false }: { readings: Reading
   const line = xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(2)} ${y(values[i]!).toFixed(2)}`).join("");
   const shown = at ?? readings.length - 1;
   return (
-    <figure ref={ref} className={`progress${large ? " large" : ""}${seen}`}>
+    <figure ref={ref} className={`progress${large ? " large" : ""}${small ? " small" : ""}${seen}`}>
       {large && readings.length > 1 && least !== most && (
         <div className="segmented" role="group" aria-label="Vertical scale">
           <button type="button" aria-pressed={!zoom} onClick={() => setZoom(false)}>Full scale</button>
@@ -85,7 +85,7 @@ export function Progress({ readings, label, large = false }: { readings: Reading
         </div>
       )}
       <div className="chart">
-        <div className="scale" aria-hidden="true">{[hi, (hi + lo) / 2, lo].map((v, i) => <span key={i}>{v.toFixed(digits)}%</span>)}</div>
+        {!small && <div className="scale" aria-hidden="true">{[hi, (hi + lo) / 2, lo].map((v, i) => <span key={i}>{v.toFixed(digits)}%</span>)}</div>}
         <div className="plot" {...props}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop className="g0" offset="0" /><stop className="g1" offset="1" /></linearGradient></defs>
@@ -97,13 +97,13 @@ export function Progress({ readings, label, large = false }: { readings: Reading
             {end < 100 && <path className="tail" d={`M${end} ${level}H100`} />}
             {at !== undefined && <path className="cross" d={`M${xs[at]} 0V100`} />}
           </svg>
-          {readings.length <= 12 && xs.map((x, i) => <i key={i} className="dot small" style={{ left: `${x}%`, top: `${y(values[i]!)}%` }} />)}
+          {readings.length <= 12 && !small && xs.map((x, i) => <i key={i} className="dot small" style={{ left: `${x}%`, top: `${y(values[i]!)}%` }} />)}
           <i className="dot" style={{ left: `${xs[shown]}%`, top: `${y(values[shown]!)}%` }} />
-          {readings.length === 1 && at === undefined && <span className="note" style={{ left: `${end}%`, top: `${level}%` }}>First reading</span>}
+          {readings.length === 1 && !small && at === undefined && <span className="note" style={{ left: `${end}%`, top: `${level}%` }}>First reading</span>}
           {at !== undefined && <Tip x={xs[at]!} reading={readings[at]!} live={large} />}
         </div>
       </div>
-      <figcaption><span>{shortDay(first)}</span><span>{now - first >= 29 ? "Today" : shortDay(first + span)}</span></figcaption>
+      {!small && <figcaption><span>{shortDay(first)}</span><span>{now - first >= 29 ? "Today" : shortDay(first + span)}</span></figcaption>}
     </figure>
   );
 }

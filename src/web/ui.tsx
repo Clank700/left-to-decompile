@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "wouter";
-import type { State } from "./api";
+import { Link, useSearch } from "wouter";
+import { clock, type State } from "./api";
 import { feel } from "./feel";
 
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -17,6 +17,12 @@ export const percent = (part: number, whole: number) => {
   if (part >= whole) return "100%";
   if (part > 0 && p < 0.1) return "<0.1%";
   return `${Math.min(99.9, p).toFixed(1)}%`;
+};
+/** Distinct names with how often each appears, by name. */
+export const tally = (names: (string | null)[]) => {
+  const n = new Map<string, number>();
+  for (const x of names) if (x) n.set(x, (n.get(x) ?? 0) + 1);
+  return [...n].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
 };
 export const num = (n: number) => n.toLocaleString("en");
 export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
@@ -58,6 +64,20 @@ export const User = ({ login }: { login: string | null }) =>
   login ? <Link href={`/u/${login}`}>{login}</Link> : <span className="muted">private</span>;
 
 export const Repo = ({ name }: { name: string }) => <a href={`https://github.com/${name}`} rel="noreferrer">{name}</a>;
+
+/** Contributors as a list, not a table: a long name wraps and the numbers stay in view on a phone. */
+export const Contributors = ({ people, empty }: { people: { login: string; functions: number; bytes: number; breakthroughs?: number }[]; empty: ReactNode }) =>
+  people.length ? (
+    <ol className="board plain">
+      {people.map((p, i) => (
+        <li key={p.login}>
+          <span className="place">{i + 1}</span>
+          <span className="who"><User login={p.login} /><small>{plural(p.functions, "piece")}{p.breakthroughs ? ` · ${plural(p.breakthroughs, "breakthrough")}` : ""}</small></span>
+          <b>{bytes(p.bytes)}</b>
+        </li>
+      ))}
+    </ol>
+  ) : <p className="empty">{empty}</p>;
 
 /** Shape carries the state as well as the word: empty, half and full. */
 const STATES: Record<string, [string, string]> = {
@@ -122,3 +142,64 @@ export function useCount(from: number, to: number, ms = 1100) {
   }, [to, ms]);
   return n;
 }
+
+/** Leaves for GitHub and comes back to this page. */
+export const signInHere = () => {
+  sessionStorage.setItem("ltd-return", location.pathname + location.search);
+  location.assign("/auth/login");
+};
+
+/** Filters live in the address, so a view can be shared and survives going back. */
+export function useQuery() {
+  const search = useSearch(), q = new URLSearchParams(search);
+  const set = (key: string, value: string | null) => {
+    if (value) q.set(key, value); else q.delete(key);
+    // Straight to history: this is not a page change, so nothing scrolls or loses focus.
+    history.replaceState(history.state, "", `${location.pathname}${q.size ? `?${q}` : ""}`);
+  };
+  return [q, set] as const;
+}
+
+export function Segmented<T extends string>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map(([v, name]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{name}</button>)}
+    </div>
+  );
+}
+
+export const WINDOWS = [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"], ["90d", "90 days"], ["all", "All"]] as const;
+export type Window = (typeof WINDOWS)[number][0];
+export const asWindow = (v: string | null): Window => WINDOWS.find(([w]) => w === v)?.[0] ?? "all";
+
+interface Times { starts_at: number; ends_at: number; vote_closes_at: number }
+export const marathonPhase = (m: Times, t = clock()) => (t >= m.ends_at ? "ended" : t >= m.starts_at ? "live" : t >= m.vote_closes_at ? "scheduled" : "voting");
+export const nextChange = (m: Times) => ({ voting: m.vote_closes_at, scheduled: m.starts_at, live: m.ends_at, ended: m.ends_at })[marathonPhase(m)];
+
+/** Ticks once a second. Screen readers get it by the minute instead. */
+export function Countdown({ to }: { to: number }) {
+  const [now, set] = useState(clock);
+  useEffect(() => {
+    const timer = setInterval(() => set(clock()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const s = Math.max(0, Math.ceil(to - now)), d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+  const parts: [number, string][] = d ? [[d, "days"], [h, "hours"], [m, "min"]] : [[h, "hours"], [m, "min"], [s % 60, "sec"]];
+  return (
+    <span className="clock" role="timer" aria-label={`${d ? `${d} days ` : ""}${h} hours ${m} minutes`}>
+      {parts.map(([n, unit]) => <span key={unit} aria-hidden="true"><b>{String(n).padStart(2, "0")}</b><small>{unit}</small></span>)}
+    </span>
+  );
+}
+
+/** Art files exactly as they sit in the repository at one revision. For maintainers and admins only. */
+export const ArtFiles = ({ repo, revision, cover, banner }: { repo: string; revision: string; cover: string | null; banner: string | null }) => (
+  <div className="art-files">
+    {([["cover", cover, 600, 800], ["banner", banner, 1500, 500]] as const).map(([name, ext, w, h]) => ext && (
+      <figure key={name}>
+        <img src={`https://raw.githubusercontent.com/${repo}/${revision}/.ltd/${name}.${ext}`} alt={`${name} from the repository`} width={w} height={h} loading="lazy" />
+        <figcaption>{name}.{ext}</figcaption>
+      </figure>
+    ))}
+  </div>
+);

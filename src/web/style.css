@@ -554,6 +554,16 @@ td .bar { width: clamp(6rem, 22vw, 20rem); }
 .controls p { color: var(--soft); }
 .controls b { display: block; font-weight: 500; color: var(--ink); }
 .controls form { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; width: 100%; }
+.pictures { display: grid; gap: 1rem; padding: 1.25rem 0; }
+.pictures p { color: var(--soft); }
+.pictures p > b { color: var(--ink); font-weight: 500; }
+.pictures ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.5rem 2rem; }
+.pictures li { display: grid; gap: 1rem; align-content: start; }
+.pictures .cover { grid-template-columns: 9rem minmax(0, 1fr); align-items: start; }
+.pictures img, .pictures .art { width: 100%; height: auto; border-radius: 12px; }
+.pictures li > img { aspect-ratio: 3 / 1; object-fit: cover; }
+.pictures .cover > img { aspect-ratio: 3 / 4; }
+.pictures li > div:last-child { display: grid; gap: .5rem; justify-items: start; }
 .review { width: 100%; border-top: 1px solid var(--line); padding: .75rem 0; }
 
 /* Bundled Markdown */

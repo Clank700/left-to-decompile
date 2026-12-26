@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
 import {
   decisionSchema,
+  decisionsSchema,
   LIMITS,
   projectSettingsSchema,
   registerSchema,
@@ -63,13 +64,15 @@ export const maintainRoutes = new Hono<Ctx>()
   .use(requireUser)
   .get("/projects", async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT slug, name, status, review_note, paused, lock_unit, max_active_tasks, repo_full_name, target,
-              last_revision, last_sync_at, stats_json, marathon_ready, franchise, art_cover, art_banner
+      `SELECT slug, name, status, review_note, paused, lock_unit, max_active_tasks, repo_full_name, default_branch, target,
+              last_revision, last_sync_at, stats_json, marathon_ready, franchise, art_cover, art_banner, art_json
        FROM projects WHERE maintainer_id = ? ORDER BY id`,
     )
       .bind(c.get("user").id)
-      .all<Record<string, unknown> & { stats_json: string | null }>();
-    return c.json({ projects: results.map(({ stats_json, ...p }) => ({ ...p, stats: stats_json ? JSON.parse(stats_json) : null })) });
+      .all<Record<string, unknown> & { stats_json: string | null; art_json: string | null }>();
+    return c.json({ projects: results.map(({ stats_json, art_json, ...p }) => ({
+      ...p, stats: stats_json ? JSON.parse(stats_json) : null, art: art_json ? JSON.parse(art_json) : null,
+    })) });
   })
   .post("/projects", async (c) => {
     const input = await body(c, registerSchema);
@@ -144,15 +147,41 @@ export const maintainRoutes = new Hono<Ctx>()
   })
   .get("/projects/:slug/submissions", async (c) => {
     const p = await owned(c);
+    // One row per pull request, however many functions it carries, and the reports that have none.
+    const waiting = "s.project_id = ? AND s.status IN ('reported','verified')";
+    const [pulls, loose] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT s.pr_number, u.login, COUNT(*) AS functions, SUM(s.size) AS bytes, SUM(s.status = 'verified') AS built, MIN(s.created_at) AS since
+         FROM submissions s JOIN users u ON u.id = s.user_id
+         WHERE ${waiting} AND s.pr_number IS NOT NULL GROUP BY s.pr_number, s.user_id ORDER BY s.pr_number LIMIT 200`,
+      ).bind(p.id),
+      c.env.DB.prepare(
+        `SELECT s.id, s.size, s.tier, s.status, s.created_at, u.login FROM submissions s JOIN users u ON u.id = s.user_id
+         WHERE ${waiting} AND s.pr_number IS NULL ORDER BY s.id LIMIT 200`,
+      ).bind(p.id),
+    ]);
+    return c.json({ pulls: pulls!.results, submissions: loose!.results, repository: p.repo_full_name });
+  })
+  .post("/projects/:slug/submissions", async (c) => {
+    const p = await owned(c);
+    const { decision, pr_number, ids } = await body(c, decisionsSchema);
+    // By hand, a pull request is only credited for what the project's build already reports.
+    const states = decision === "accept" && pr_number ? "('verified')" : "('reported','verified')";
     const { results } = await c.env.DB.prepare(
-      `SELECT s.id, s.fid, s.unit, s.size, s.tier, s.status, s.verification, s.pr_number, s.claim_id, s.created_at, u.login
-       FROM (SELECT s.*, t.unit FROM submissions s JOIN tasks t ON t.project_id = s.project_id AND t.fid = s.fid
-             WHERE s.project_id = ? AND s.status IN ('reported','verified')) s
-       JOIN users u ON u.id = s.user_id ORDER BY s.id LIMIT 200`,
-    )
-      .bind(p.id)
-      .all();
-    return c.json({ submissions: results, repository: p.repo_full_name });
+      `SELECT id FROM submissions WHERE project_id = ?1 AND status IN ${states}
+         AND CASE WHEN ?2 IS NULL THEN id IN (SELECT value FROM json_each(?3)) ELSE pr_number = ?2 END`,
+    ).bind(p.id, pr_number ?? null, JSON.stringify(ids ?? [])).all<{ id: number }>();
+    if (!results.length) throw new ApiError(404, "unknown_submission");
+    const list = results.map((s) => s.id);
+    if (decision === "reject") await rejectSubmissions(c.env.DB, list);
+    else {
+      if (p.status !== "approved") throw new ApiError(409, "not_approved");
+      await adminRepo(c, p.repo_full_name, p.repo_id);
+      await accept(c.env.DB, list, "maintainer");
+      await refreshStats(c.env.DB, p.id);
+    }
+    await audit(c.env.DB, c.get("user").id, `submission_${decision}`, `${p.slug} ${pr_number ? `#${pr_number}` : list.slice(0, 20).join(",")} (${list.length})`);
+    return c.json({ changed: list.length });
   })
   .post("/projects/:slug/submissions/:id", async (c) => {
     const p = await owned(c);

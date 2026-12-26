@@ -75,3 +75,26 @@ it("keeps each agent operation within its row budget", async () => {
   expect(results["submit 3"]!.written).toBeLessThan(60);
   expect(results["public pulse"]!.read).toBeLessThan(100);
 });
+
+it("refreshes a contributor's run from its new rows only", async () => {
+  const owner = await user(1), who = await user(2), p = await project(owner, { max_active_tasks: 500 });
+  const old = env.DB.prepare(`INSERT INTO submissions (project_id, fid, fingerprint, user_id, claim_id, size, tier, tier_version, status, pr_number, created_at, updated_at)
+    VALUES (?, ?, 'x', ?, 'old', 16, 1, 1, 'reported', 1, 1, 1)`);
+  await env.DB.batch(Array.from({ length: 500 }, (_, i) => old.bind(p.id, i.toString(16).padStart(32, "0"), who.id)));
+  const post = (path: string, token: string, body: unknown) =>
+    app.request(`${ORIGIN}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) }, env);
+  await post(`/api/sync/${p.slug}/report`, p.sync, report(Array.from({ length: 50 }, (_, i) => fn(i + 1000, { size: 20 }))));
+  for (let i = 0; i < 2; i++) await post("/api/agent/claim", who.agent, { count: 10 });
+  const meter = metered(env.DB);
+  const get = async (query: string) => {
+    meter.total.read = 0;
+    const res = await app.request(`${ORIGIN}/api/me/run?${query}`, { headers: { cookie: who.cookie } }, { ...env, DB: meter.db });
+    return { data: (await res.json()) as any, read: meter.total.read };
+  };
+  const whole = await get("since=0&from=0"), next = await get(`since=0&from=${whole.data.cursor}`);
+  expect([whole.data.held.length, whole.data.submissions.length]).toEqual([20, 500]);
+  expect(next.data.submissions).toEqual([]);
+  // Measured 1,061 and 63.
+  expect(whole.read).toBeLessThan(1300);
+  expect(next.read).toBeLessThan(100);
+});

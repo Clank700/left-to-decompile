@@ -191,6 +191,10 @@ export const taskAdminSchema = z.strictObject({
 });
 
 export const decisionSchema = z.strictObject({ decision: z.enum(["accept", "reject"]) });
+/** Several at once: everything in one pull request, or the listed reports. */
+export const decisionsSchema = z
+  .strictObject({ decision: z.enum(["accept", "reject"]), pr_number: z.number().int().positive().optional(), ids: z.array(z.number().int().positive()).min(1).max(200).optional() })
+  .refine((v) => (v.pr_number === undefined) !== (v.ids === undefined), "Give a pull request or a list of ids.");
 
 export const reviewSchema = z.strictObject({
   decision: z.enum(["approve", "reject", "suspend"]),

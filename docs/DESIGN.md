@@ -46,6 +46,16 @@ uses the header switch.
 - Marathon states come from the server, but a passed deadline moves the page on at once.
   "Paused" and "no playable game" get plain words and no countdown.
 
+**What it adds up to** (`impact.tsx`)
+- Personal and profile pages chart accepted bytes only, as a line that steps when something was
+  accepted and stays flat in between. Each game shows the person's squares in orange among all of
+  its squares. Work that later stopped matching leaves the share but stays in the history.
+
+**Maintain**
+- Credit is automatic, so the queue says nothing needs a click, shows one row per pull request
+  and keeps accepting by hand folded away. Rejecting more than one at a time asks twice.
+- LTD takes no uploads. The Pictures card links to GitHub's own upload page for `.ltd/`.
+
 **Finding things**
 - One search box (`/` or Ctrl+K) for games, consoles, series, people and pages.
 - Filters, time spans and rankings live in the address (`useQuery`), so views can be shared.

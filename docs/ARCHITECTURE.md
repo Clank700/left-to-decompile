@@ -55,6 +55,9 @@ See [PROTOCOL.md](PROTOCOL.md) for the wire format and credit rules.
 - **Reads (5M/day):** hot paths are indexed; public pages use precomputed project
   statistics and short memoisation.
 - **Requests (100k/day):** static assets are free; only `/api` and `/auth` count.
+- **A contributor watching their run** costs at most about 132 requests an hour (one refresh per
+  30 s, public totals every 5 min) and about 42 once they stop touching the page. A refresh reads
+  about 60 rows; every tenth reads the whole run, about 2 rows per match. Hidden tabs cost nothing.
 - When a quota is exhausted D1 refuses queries and the API answers 503. Nothing
   upgrades automatically.
 

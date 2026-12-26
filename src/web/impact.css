@@ -14,7 +14,7 @@
 .impact-text { display: grid; gap: .4rem; }
 .impact-text p { color: var(--soft); }
 .impact-text a { color: inherit; }
-.share strong { color: var(--ink); font-size: clamp(2.25rem, 4.5vw, 3.5rem); line-height: 1; letter-spacing: -.05em; font-weight: 600; }
+.share strong { margin-right: .3rem; color: var(--ink); font-size: clamp(2.25rem, 4.5vw, 3.5rem); line-height: 1; letter-spacing: -.05em; font-weight: 600; }
 .impact-field { height: 10rem; min-width: 0; }
 .impact-key { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; color: var(--soft); font-size: .9375rem; }
 .impact-key span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; margin-right: .5rem; background: var(--k); }

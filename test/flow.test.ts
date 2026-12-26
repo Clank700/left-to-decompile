@@ -207,6 +207,22 @@ describe("verification and attribution", () => {
     expect(await state(hex(1, 32))).toBe("open");
   });
 
+  it("groups the queue by pull request and decides on one at once", async () => {
+    await sync(many(3));
+    const c = await claim(alice, { count: 3 }), path = `/api/maintain/projects/${p.slug}/submissions`;
+    await submit(alice, c.data.claim_id, [1, 2, 3].map((n) => hex(n, 32)));
+    await env.DB.prepare("UPDATE submissions SET pr_number = 7 WHERE fid != ?").bind(hex(3, 32)).run();
+    const queue = (await call(path, { cookie: maintainer.cookie })).data;
+    expect(queue).toMatchObject({ pulls: [{ pr_number: 7, functions: 2, built: 0, login: "alice" }], submissions: [{ size: 19 }] });
+    // Nothing is in the project's build yet, so there is nothing to credit by hand.
+    expect((await call(path, { cookie: maintainer.cookie, body: { decision: "accept", pr_number: 7 } })).status).toBe(404);
+    expect((await call(path, { cookie: bob.cookie, body: { decision: "reject", pr_number: 7 } })).status).toBe(404);
+    expect((await call(path, { cookie: maintainer.cookie, body: { decision: "reject" } })).status).toBe(400);
+    expect((await call(path, { cookie: maintainer.cookie, body: { decision: "reject", pr_number: 7 } })).data.changed).toBe(2);
+    expect(await state(hex(1, 32))).toBe("open");
+    expect(await state(hex(3, 32))).toBe("submitted");
+  });
+
   it("marks maintainer self-acceptance and shows it on the leaderboard", async () => {
     await sync(many(1));
     const c = await claim(maintainer);

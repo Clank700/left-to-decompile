@@ -71,6 +71,11 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
                    WHERE x.user_id = ?6 AND x.created_at > ?5 - ?11 AND x.expires_at > ?5),
              ?9 - (SELECT COUNT(*) FROM submissions s
                    WHERE s.user_id = ?6 AND s.status IN ('reported','verified') AND s.pr_number IS NULL),
+             -- Nobody can sit on most of a project by linking pull requests nobody will merge.
+             MAX(?13, (SELECT COALESCE(json_extract(p.stats_json, '$.total') - json_extract(p.stats_json, '$.matched'), 0) / 4
+                       FROM projects p WHERE p.id = ?2))
+               - (SELECT COUNT(*) FROM submissions s
+                  WHERE s.user_id = ?6 AND s.status IN ('reported','verified') AND s.project_id = ?2),
              MIN(500, ?12 * COALESCE((SELECT p.max_active_tasks FROM projects p WHERE p.id = ?2), 0))
                - (SELECT COUNT(*) FROM claims x JOIN tasks o ON o.claim_id = x.id
                   WHERE x.project_id = ?2 AND x.expires_at > ?5)
@@ -91,6 +96,7 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
         req.tiers ? JSON.stringify(req.tiers) : null,
         LIMITS.leaseMaxSeconds,
         req.marathonId ? 4 : 1,
+        LIMITS.pendingPerProjectFloor,
       ),
   ]);
 

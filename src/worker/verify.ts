@@ -1,4 +1,5 @@
 import { gh, type Pull } from "./github";
+import { LIMITS } from "../shared/protocol";
 import { rejectSubmissions } from "./submit";
 import { ApiError, now, type Env } from "./util";
 
@@ -91,7 +92,8 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
       pulls.set(key, await lookup<Pull>(`/repos/${c.repo_full_name}/pulls/${c.pr_number}`));
     }
     const pr = pulls.get(key);
-    if (pr?.state === "closed" && !pr.merged) {
+    const idle = pr && !pr.merged && pr.updated_at !== undefined && Date.parse(pr.updated_at) < (now() - LIMITS.linkedIdleSeconds) * 1000;
+    if ((pr?.state === "closed" && !pr.merged) || idle) {
       closed.push(c.id);
       continue;
     }

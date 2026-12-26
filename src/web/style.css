@@ -249,27 +249,28 @@ footer a { color: inherit; }
 
 /* Live corner */
 .pulse { position: relative; flex: 0 1 16.5rem; min-width: 0; min-height: 2.25rem; font-size: .875rem; }
-.pulse > button { width: 100%; justify-content: start; gap: .6rem; font-size: inherit; background: none; color: var(--ink); border-color: var(--line); border-radius: 99px; padding: .5rem .85rem; }
-.pulse > button:hover { background: var(--raised); }
-.pulse > button > i, .beat { flex: none; width: .55rem; height: .55rem; border-radius: 3px; background: var(--edge); }
-.pulse > button > .on, .beat { background: var(--blue); animation: beat 1.4s 4; }
+.pulse > button, .pulse > a { width: 100%; justify-content: start; gap: .6rem; font-size: inherit; background: none; color: var(--ink); border-color: var(--line); border-radius: 99px; padding: .5rem .85rem; }
+.pulse > button:hover, .pulse > a:hover { background: var(--raised); }
+.pulse i, .beat { flex: none; width: .55rem; height: .55rem; border-radius: 3px; background: var(--edge); }
+.pulse .on { background: var(--blue); }
+.pulse a.working i { background: var(--orange); animation: beat 2s infinite; }
+.pulse a b { margin-left: auto; color: var(--orange); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pulse .hit { animation: hit .7s var(--ease); }
+@keyframes hit { 25% { transform: scale(2.2); } }
+.beat { animation: beat 1.4s 4; }
 .beat { display: inline-block; margin-right: .5em; background: currentColor; }
-.pulse .line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: line .35s var(--ease); }
+.pulse .line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes beat { 50% { transform: scale(1.7); opacity: .55; } }
-@keyframes line { from { opacity: 0; transform: translateY(.5em); } }
 .pulse-panel { position: absolute; z-index: 1; right: 0; top: calc(100% + .6rem); width: min(22rem, calc(100vw - 1.5rem)); max-height: min(32rem, 75vh); overflow-y: auto; display: grid; gap: .9rem; padding: 1.1rem; background: var(--card); border: 1px solid var(--edge); border-radius: var(--round); box-shadow: 0 12px 40px rgb(0 0 0 / .3); animation: arrive .3s var(--ease); }
 .pulse dl { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: .5rem; }
 .pulse dl > div { display: flex; flex-direction: column; }
 .pulse dd { font-size: 1.25rem; font-weight: 600; letter-spacing: -.03em; }
-.pulse dt, .pulse li span { color: var(--soft); }
-.pulse ul { display: grid; gap: .7rem; border-top: 1px solid var(--line); padding-top: .9rem; }
-.pulse li { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-.pulse li > span { grid-column: 1 / 3; }
-.pulse b { font-weight: 500; }
+.pulse dt { color: var(--soft); }
 
 @media (min-width: 70.01rem) and (max-width: 80rem) {
   .pulse { flex-basis: 2.25rem; flex-shrink: 0; }
-  .pulse > button { height: 2.25rem; padding: 0; justify-content: center; }
+  .pulse a b { display: none; }
+  .pulse > button, .pulse > a { height: 2.25rem; padding: 0; justify-content: center; }
   .pulse .line { display: none; }
 }
 
@@ -574,7 +575,7 @@ td .bar { width: clamp(6rem, 22vw, 20rem); }
   .top nav a { padding: .4rem .7rem; }
   .find { margin-right: 0; }
   .pulse { order: 4; flex: 0 0 100%; }
-  .pulse > button { padding: .45rem .1rem; border-color: transparent; border-radius: 6px; }
+  .pulse > button, .pulse > a { padding: .45rem .1rem; border-color: transparent; border-radius: 6px; }
   .pulse-panel { width: 100%; }
   .you { margin-left: auto; gap: .3rem; }
 }

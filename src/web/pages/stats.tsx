@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useApi, type Listed } from "../api";
 import { Days } from "../charts";
+import { Growth, Impact, ImpactKey, type Landed, type Share } from "../impact";
 import { Field } from "../field";
 import { useSession } from "../session";
 import { ago, asWindow, bytes, Figure, Load, num, percent, plural, Segmented, Status, Table, useQuery, User, useTitle, when, WINDOWS } from "../ui";
@@ -235,9 +236,9 @@ export function Models() {
 export function Profile({ login }: { login: string }) {
   const state = useApi<{
     user: { login: string; avatar_url: string | null };
-    projects: { slug: string; name: string; functions: number; bytes: number; prs: number }[];
+    projects: (Share & { prs: number })[];
     tiers: { tier: number; functions: number; bytes: number }[];
-    months: { month: string; functions: number; bytes: number }[];
+    days: Landed[];
   }>(`/api/users/${encodeURIComponent(login)}`);
   useTitle(login);
   return (
@@ -245,33 +246,27 @@ export function Profile({ login }: { login: string }) {
       <Load state={state}>
         {(d) => {
           const sum = (k: "functions" | "bytes" | "prs") => d.projects.reduce((n, p) => n + p[k], 0);
-          const most = Math.max(1, ...d.months.map((m) => m.bytes));
           return (
             <>
               <h1 className="person">{d.user.avatar_url && <img src={d.user.avatar_url} alt="" width="72" height="72" />}{d.user.login}</h1>
               {d.projects.length ? (
                 <>
                   <section className="card ltd">
+                    <Growth landed={d.days} who={d.user.login} />
                     <dl className="figures">
-                      <Figure value={bytes(sum("bytes"))} label="matched and merged" />
                       <Figure value={num(sum("functions"))} label={sum("functions") === 1 ? "function" : "functions"} />
-                      <Figure value={num(sum("prs"))} label={sum("prs") === 1 ? "pull request" : "pull requests"} />
+                      {sum("prs") > 0 && <Figure value={num(sum("prs"))} label={sum("prs") === 1 ? "pull request" : "pull requests"} />}
                     </dl>
                   </section>
-                  <h2>Projects</h2>
-                  <Table head={["Project", "Matched", "Functions", "Pull requests"]} empty=""
-                    rows={d.projects.map((p) => [<Link href={`/projects/${p.slug}`}>{p.name}</Link>, bytes(p.bytes), num(p.functions), num(p.prs)])} />
-                  <div className="columns">
-                    <section>
-                      <h2>By month</h2>
-                      <Table head={["Month", "", "Matched", "Functions"]} empty="–"
-                        rows={d.months.map((m) => [m.month, <span className="bar"><i style={{ width: `${(100 * m.bytes) / most}%` }} /></span>, bytes(m.bytes), num(m.functions)])} />
-                    </section>
-                    <section>
-                      <h2>By difficulty</h2>
-                      <Table head={["Level", "Matched", "Functions"]} empty="–" rows={d.tiers.map((t) => [`T${t.tier}`, bytes(t.bytes), num(t.functions)])} />
-                    </section>
-                  </div>
+                  <section>
+                    <h2>What {d.user.login} changed</h2>
+                    <ImpactKey yours={false} />
+                    <Impact shares={d.projects} yours={false} />
+                  </section>
+                  <section>
+                    <h2>By difficulty</h2>
+                    <Table head={["Level", "Matched", "Functions"]} empty="–" rows={d.tiers.map((t) => [`T${t.tier}`, bytes(t.bytes), num(t.functions)])} />
+                  </section>
                 </>
               ) : <p className="empty">No merged contributions yet.</p>}
             </>

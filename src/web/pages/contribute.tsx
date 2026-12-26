@@ -1,11 +1,15 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { api, useApi, type Listed, type Me, type Meta, type State } from "../api";
 import { Art } from "../art";
 import { feel } from "../feel";
 import { instruction } from "../instruction";
+import { useRun } from "../run";
 import { isFollowed, useSession } from "../session";
-import { Copy, copyText, Load, marathonPhase, num, percent, plural, signInHere, Table, useAction, useTitle, when } from "../ui";
+import { copyText, Load, marathonPhase, num, percent, plural, signInHere, Table, useAction, useTitle, when } from "../ui";
+
+const RunPanel = lazy(() => import("../run-panel"));
+interface Message { text: string; copied: boolean }
 
 export function SignIn({ meta }: { meta?: Meta }) {
   if (meta && !meta.signin) return <p className="notice bad">GitHub sign-in is not configured on this deployment yet.</p>;
@@ -18,8 +22,8 @@ export function SignIn({ meta }: { meta?: Meta }) {
 }
 
 type Scope = "any" | "followed" | "pick";
-interface Saved { scope: Scope; picked: string[]; tiers: number[]; budget: number }
-const KEY = "ltd-help", MOST = 20;
+interface Saved { scope: Scope; picked: string[]; tiers: number[]; stop: number | null }
+const KEY = "ltd-help", MOST = 20, STOPS = [25, 100, 500];
 const saved = (): Partial<Saved> => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>; } catch { return {}; } };
 const flip = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 
@@ -52,17 +56,15 @@ function Pick({ projects, picked, set }: { projects: Listed[]; picked: string[];
   );
 }
 
-function Generate({ meta, me }: { meta?: Meta; me: Me }) {
+function Generate({ meta, me, done }: { meta?: Meta; me: Me; done: (m: Message) => void }) {
   const projects = useApi<{ projects: Listed[] }>("/api/projects");
-  const { pulse } = useSession();
-  const [{ scope, picked, tiers, budget }, setAll] = useState<Saved>(() => {
+  const { pulse } = useSession(), { start } = useRun();
+  const [{ scope, picked, tiers, stop }, setAll] = useState<Saved>(() => {
     const asked = new URLSearchParams(location.search).get("project"), old = saved();
-    return { scope: asked ? "pick" : old.scope ?? "any", picked: asked ? [asked] : old.picked ?? [], tiers: old.tiers ?? [], budget: old.budget ?? 10 };
+    return { scope: asked ? "pick" : old.scope ?? "any", picked: asked ? [asked] : old.picked ?? [], tiers: old.tiers ?? [], stop: old.stop === undefined ? 100 : old.stop };
   });
-  const [result, setResult] = useState<{ text: string; copied: boolean }>();
   const { busy, run, message } = useAction();
-  // A new choice makes the old message wrong, so it goes away.
-  const change = (part: Partial<Saved>) => { setAll((now) => ({ ...now, ...part })); setResult(undefined); };
+  const change = (part: Partial<Saved>) => setAll((now) => ({ ...now, ...part }));
   const m = pulse?.marathon, marathon = m && marathonPhase(m) === "live" && m.winner ? m : undefined;
 
   return (
@@ -88,12 +90,13 @@ function Generate({ meta, me }: { meta?: Meta; me: Me }) {
               e.preventDefault();
               if (missing) return;
               void run(async () => {
-                try { localStorage.setItem(KEY, JSON.stringify({ scope, picked: chosen, tiers, budget })); } catch { /* private mode */ }
+                try { localStorage.setItem(KEY, JSON.stringify({ scope, picked: chosen, tiers, stop })); } catch { /* private mode */ }
                 const { token } = await api<{ token: string }>("/api/me/tokens", { label: "agent", days: 7 });
-                const text = instruction(location.origin, token, { projects: scope === "pick" ? chosen : undefined, followed: scope === "followed", tiers: [...tiers].sort(), budget });
+                const text = instruction(location.origin, token, { projects: scope === "pick" ? chosen : undefined, followed: scope === "followed", tiers: [...tiers].sort(), budget: stop });
                 const copied = await copyText(text);
-                setResult({ text, copied });
-                feel.done();
+                feel.press();
+                start(stop);
+                done({ text, copied });
               });
             }}>
               <fieldset>
@@ -124,9 +127,13 @@ function Generate({ meta, me }: { meta?: Meta; me: Me }) {
               <fieldset>
                 <legend>When should it stop?</legend>
                 <div className="row">
-                  <div className="chips">{[3, 10, 25].map((n) => <button key={n} type="button" className="chip" aria-pressed={budget === n} onClick={() => { feel.press(); change({ budget: n }); }}>{n} pieces</button>)}</div>
-                  <label className="unit">or <input type="number" inputMode="numeric" min="1" max="100" required aria-label="Pieces" value={budget || ""} onChange={(e) => change({ budget: Number(e.target.value) })} /></label>
+                  <div className="chips">
+                    {STOPS.map((n) => <button key={n} type="button" className="chip" aria-pressed={stop === n} onClick={() => { feel.press(); change({ stop: n }); }}>{n} pieces</button>)}
+                    <button type="button" className="chip" aria-pressed={stop === null} onClick={() => { feel.press(); change({ stop: null }); }}>When I say so</button>
+                  </div>
+                  <label className="unit">or <input type="number" inputMode="numeric" min="1" max="1000" required={stop !== null} aria-label="Pieces" value={stop || ""} onChange={(e) => change({ stop: Number(e.target.value) })} /></label>
                 </div>
+                <p className="muted">{stop === null ? "It keeps going until you tell it to stop or nothing is open." : "It also stops when nothing is open, or as soon as you tell it to."} It uses your own AI plan, so stop it whenever you like.</p>
               </fieldset>
               <div className="row">
                 <button className="large" disabled={busy || Boolean(missing)}>{busy ? "Creating" : "Copy my message"}</button>
@@ -134,13 +141,6 @@ function Generate({ meta, me }: { meta?: Meta; me: Me }) {
               </div>
             </form>
             {message}
-            {result && (
-              <section className="result">
-                <h2>{result.copied ? "Copied! Now paste it to your AI." : "Copy this to your AI"}</h2>
-                <p>Works in Claude Code, Codex or any terminal agent. It holds a private token that lasts 7 days and is shown only now; revoke it any time on <Link href="/account">your page</Link>.</p>
-                <Copy text={result.text} copied={result.copied} label="Copy message" />
-              </section>
-            )}
           </>
         );
       }}
@@ -152,13 +152,22 @@ export function Contribute() {
   useTitle("Contribute");
   const meta = useApi<Meta>("/api/meta");
   const me: State<Me> = useSession().me;
+  const { run } = useRun();
+  const [message, setMessage] = useState<Message>();
+  const task = <div className="card task">{me.data ? <Generate meta={meta.data} me={me.data} done={setMessage} /> : me.error ? <SignIn meta={meta.data} /> : <Load state={{}}>{() => null}</Load>}</div>;
+  if (run) return (
+    <section className="page wide contribute">
+      <Suspense fallback={<Load state={{}}>{() => null}</Load>}><RunPanel message={message} /></Suspense>
+      <details className="again"><summary>Change settings or start another AI</summary>{task}</details>
+    </section>
+  );
   return (
     <section className="page wide contribute">
       <h1>Lend a hand</h1>
       <p className="intro">{me.data ? "Press the button, then paste the message into your AI. Not sure about the settings? They’re fine as they are." : "Sign in, copy one message and paste it into your AI. It finds a small piece of a game to rebuild and gets on with it."}</p>
       <p>Your AI pushes each match and opens the pull request for you, unless the project’s own rules say otherwise.</p>
       {meta.data?.intake === "closed" && <p className="notice bad">New work is paused right now.</p>}
-      <div className="card task">{me.data ? <Generate meta={meta.data} me={me.data} /> : me.error ? <SignIn meta={meta.data} /> : <Load state={{}}>{() => null}</Load>}</div>
+      {task}
       <section>
         <h2>You’ll need</h2>
         <ul className="needs">

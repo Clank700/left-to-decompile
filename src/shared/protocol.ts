@@ -38,7 +38,8 @@ export const LIMITS = {
   leaseSeconds: 30 * 60,
   leaseMaxSeconds: 6 * 60 * 60,
   userActiveTasks: 20,
-  userPendingSubmissions: 60,
+  /** Reported matches with no pull request yet. Linked ones do not count, so a pull request can be large. */
+  userUnlinkedSubmissions: 60,
   userClaimsPerDay: 100,
   unlinkedSubmissionSeconds: 48 * 60 * 60,
   linkedSubmissionSeconds: 45 * 24 * 60 * 60,
@@ -51,6 +52,9 @@ export const LIMITS = {
   projectsPerMaintainer: 3,
   tokensPerUser: 10,
   followsPerUser: 100,
+  /** Rows per answer when the site shows a contributor their own run. */
+  runPage: 1000,
+  personalHistory: 5000,
 } as const;
 
 const hex = (min: number, max: number) => z.string().regex(new RegExp(`^[0-9a-f]{${min},${max}}$`));
@@ -102,6 +106,12 @@ export const claimSchema = z.strictObject({
   model: model.optional(),
   effort: effort.optional(),
   agent: model.optional(),
+});
+
+/** `from` is the last submission id already seen, so a refresh reads only what is new. */
+export const runSchema = z.strictObject({
+  since: z.coerce.number().int().min(0),
+  from: z.coerce.number().int().min(0).optional(),
 });
 
 export const followSchema = z.strictObject({

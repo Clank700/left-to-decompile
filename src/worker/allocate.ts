@@ -70,7 +70,7 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
              ?8 - (SELECT COUNT(*) FROM claims x JOIN tasks o ON o.claim_id = x.id
                    WHERE x.user_id = ?6 AND x.created_at > ?5 - ?11 AND x.expires_at > ?5),
              ?9 - (SELECT COUNT(*) FROM submissions s
-                   WHERE s.user_id = ?6 AND s.status IN ('reported','verified')),
+                   WHERE s.user_id = ?6 AND s.status IN ('reported','verified') AND s.pr_number IS NULL),
              MIN(500, ?12 * COALESCE((SELECT p.max_active_tasks FROM projects p WHERE p.id = ?2), 0))
                - (SELECT COUNT(*) FROM claims x JOIN tasks o ON o.claim_id = x.id
                   WHERE x.project_id = ?2 AND x.expires_at > ?5)
@@ -87,7 +87,7 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
         req.userId,
         req.count,
         LIMITS.userActiveTasks,
-        LIMITS.userPendingSubmissions,
+        LIMITS.userUnlinkedSubmissions,
         req.tiers ? JSON.stringify(req.tiers) : null,
         LIMITS.leaseMaxSeconds,
         req.marathonId ? 4 : 1,

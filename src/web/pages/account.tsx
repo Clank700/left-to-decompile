@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { api, useApi, type Listed, type Me, type Meta } from "../api";
-import { Days } from "../charts";
+import { Growth, Impact, ImpactKey, type Share } from "../impact";
 import { FollowButton, useSession } from "../session";
 import { asWindow, bytes, Figure, Load, num, plural, Segmented, Status, Table, useAction, useQuery, useTitle, when, WINDOWS } from "../ui";
 import { SignIn } from "./contribute";
@@ -22,15 +22,16 @@ function Tokens() {
   );
 }
 
-interface Mine { id: number; project_id: number; fid: string; status: string; pr_number: number | null; size: number; breakthrough: number; created_at: number; accepted_at: number | null }
+interface Mine { project_id: number; pr_number: number | null; size: number; breakthrough: number; accepted_at: number }
 interface Totals { functions: number; bytes: number; projects: number; prs: number; breakthroughs: number }
 interface Personal {
   totals: Totals; pending: { functions: number; bytes: number };
   recent: { project: string; project_name: string; size: number; status: string; breakthrough: number; at: number }[];
+  accepted: Mine[]; shares: Share[];
   marathons: { id: number; starts_at: number; project: string; project_name: string; functions: number }[];
 }
-/** The export stops here, so anything derived from it is only complete below this. */
-const EXPORT_LIMIT = 5000;
+/** The dated list stops here (LIMITS.personalHistory), so anything derived from it is only complete below this. */
+const HISTORY = 5000;
 
 const sum = (list: Mine[]): Totals => ({
   functions: list.length, bytes: list.reduce((n, s) => n + s.size, 0), projects: new Set(list.map((s) => s.project_id)).size,
@@ -47,9 +48,9 @@ const STEPS: [keyof Totals, number[], (n: number) => string][] = [
 function Milestones({ totals, accepted }: { totals: Totals; accepted?: Mine[] }) {
   // Walk through the history once and note the day each step was passed.
   const dates = new Map<string, number>(), so: Totals = { functions: 0, bytes: 0, projects: 0, prs: 0, breakthroughs: 0 }, games = new Set<number>();
-  for (const s of [...(accepted ?? [])].sort((a, b) => a.accepted_at! - b.accepted_at!)) {
+  for (const s of [...(accepted ?? [])].sort((a, b) => a.accepted_at - b.accepted_at)) {
     so.functions++; so.bytes += s.size; so.projects = games.add(s.project_id).size; so.breakthroughs += s.breakthrough;
-    for (const [key, steps] of STEPS) for (const n of steps) if (so[key] >= n && !dates.has(key + n)) dates.set(key + n, s.accepted_at!);
+    for (const [key, steps] of STEPS) for (const n of steps) if (so[key] >= n && !dates.has(key + n)) dates.set(key + n, s.accepted_at);
   }
   const reached = STEPS.flatMap(([key, steps, name]) => steps.filter((n) => totals[key] >= n).map((n) => ({ name: name(n), at: dates.get(key + n) })));
   const next = STEPS.flatMap(([key, steps, name]) => {
@@ -68,36 +69,37 @@ function Milestones({ totals, accepted }: { totals: Totals; accepted?: Mine[] })
 function Progress() {
   const [query, set] = useQuery(), window = asWindow(query.get("window"));
   const stats = useApi<Personal>("/api/me/stats");
-  // The export holds every submission with its date, so one request serves all time spans.
-  const all = useApi<{ submissions: Mine[] }>("/api/me/export");
-  const accepted = all.data?.submissions.filter((s) => s.status === "accepted" && s.accepted_at);
-  const seconds = { "24h": 86400, "7d": 604800, "30d": 2592000, "90d": 7776000, all: Infinity }[window];
+  const seconds = { "24h": 86400, "7d": 604800, "30d": 2592000, "90d": 7776000, all: undefined }[window];
   return (
     <Load state={stats}>
-      {({ totals, pending, recent, marathons }) => {
-        const now = Date.now() / 1000, inside = accepted?.filter((s) => now - s.accepted_at! <= seconds);
-        const t = window === "all" ? totals : inside && sum(inside);
-        const days = new Map<string, number>();
-        for (const s of inside ?? []) { const day = new Date(s.accepted_at! * 1000).toISOString().slice(0, 10); days.set(day, (days.get(day) ?? 0) + s.size); }
+      {({ totals, pending, recent, accepted, shares, marathons }) => {
+        const now = Date.now() / 1000, inside = accepted.filter((s) => !seconds || now - s.accepted_at <= seconds);
+        const t = window === "all" ? totals : sum(inside);
         return (
           <>
             <section className="card ltd" aria-label="Your matches">
               <Segmented label="Time span" options={WINDOWS} value={window} onChange={(w) => set("window", w === "all" ? null : w)} />
-              {t ? (
+              {totals.functions > 0 && <Growth key={window} landed={inside.map((s) => ({ at: s.accepted_at, size: s.size }))} seconds={seconds} who="you" />}
+              {t.functions > 0 && (
                 <dl className="figures">
-                  <Figure value={bytes(t.bytes)} label="rebuilt by you" />
                   <Figure value={num(t.functions)} label={t.functions === 1 ? "piece merged" : "pieces merged"} />
                   <Figure value={num(t.projects)} label={t.projects === 1 ? "game helped" : "games helped"} />
-                  <Figure value={num(t.prs)} label={t.prs === 1 ? "pull request" : "pull requests"} />
-                  <Figure value={num(t.breakthroughs)} label={t.breakthroughs === 1 ? "breakthrough" : "breakthroughs"} />
+                  {t.prs > 0 && <Figure value={num(t.prs)} label={t.prs === 1 ? "pull request" : "pull requests"} />}
+                  {t.breakthroughs > 0 && <Figure value={num(t.breakthroughs)} label={t.breakthroughs === 1 ? "breakthrough" : "breakthroughs"} />}
                 </dl>
-              ) : <Load state={all}>{() => null}</Load>}
+              )}
               {pending.functions > 0 && <p>{plural(pending.functions, "more piece")} ({bytes(pending.bytes)}) waiting for review.</p>}
-              {days.size > 0 && window !== "24h" ? <Days key={window} label="Bytes merged per day." readings={[...days].sort().map(([day, n]) => ({ day, value: n, text: bytes(n) }))} />
-                : !totals.functions && <p>Your first merged match starts the count. <Link href="/contribute">Lend a hand</Link></p>}
+              {!totals.functions && <p>Your first merged match starts the count. <Link href="/contribute">Lend a hand</Link></p>}
             </section>
+            {shares.length > 0 && (
+              <section>
+                <h2>What you changed</h2>
+                <ImpactKey yours />
+                <Impact shares={shares} yours />
+              </section>
+            )}
             <div className="columns">
-              <Milestones totals={totals} accepted={all.data && all.data.submissions.length < EXPORT_LIMIT ? accepted : undefined} />
+              <Milestones totals={totals} accepted={accepted.length < HISTORY ? accepted : undefined} />
               <Following />
             </div>
             <section>

@@ -81,6 +81,15 @@ export function artUrls(repo: string, artJson: string | null) {
   return { cover_url: url("cover", art?.cover), banner_url: url("banner", art?.banner) };
 }
 
+/** One person's accepted work per project (`?1` is the user), next to the size of the whole game. */
+export const SHARES = `SELECT p.slug, p.name, p.franchise, p.repo_full_name, p.art_json, p.stats_json->>'total_bytes' AS total_bytes,
+    p.stats_json->>'matched_bytes' AS matched_bytes, COUNT(*) AS functions, SUM(s.size) AS bytes, COUNT(DISTINCT s.pr_number) AS prs,
+    SUM(CASE WHEN s.superseded = 0 THEN s.size ELSE 0 END) AS standing
+  FROM submissions s JOIN projects p ON p.id = s.project_id
+  WHERE s.user_id = ?1 AND s.status = 'accepted' AND p.status = 'approved' GROUP BY p.id ORDER BY bytes DESC`;
+export const share = ({ art_json, repo_full_name, ...p }: Record<string, unknown>) =>
+  ({ ...p, ...artUrls(repo_full_name as string, art_json as string | null) });
+
 const shape = ({ id, stats_json, art_json, ...p }: ProjectRow) => ({
   ...p,
   ...artUrls(p.repo_full_name as string, art_json as string | null),
@@ -377,17 +386,12 @@ export const publicRoutes = new Hono<Ctx>()
         .bind(c.req.param("login"))
         .first<{ id: number; login: string }>();
       if (!user) throw new ApiError(404, "unknown_user");
-      const [byProject, byTier, months] = await db.batch([
-        db.prepare(
-          `SELECT p.slug, p.name, COUNT(*) AS functions, SUM(s.size) AS bytes, COUNT(DISTINCT s.pr_number) AS prs,
-                  SUM(s.self_accepted) AS self_accepted
-           FROM submissions s JOIN projects p ON p.id = s.project_id
-           WHERE s.user_id = ? AND ${ACCEPTED} AND p.status = 'approved' GROUP BY p.id`,
-        ).bind(user.id),
+      const [byProject, byTier, days] = await db.batch([
+        db.prepare(SHARES).bind(user.id),
         db.prepare(`SELECT tier, COUNT(*) AS functions, SUM(size) AS bytes FROM submissions s WHERE user_id = ? AND ${ACCEPTED} GROUP BY tier`).bind(user.id),
-        db.prepare(`SELECT strftime('%Y-%m', accepted_at, 'unixepoch') AS month, COUNT(*) AS functions, SUM(size) AS bytes FROM submissions s WHERE user_id = ? AND ${ACCEPTED} GROUP BY month ORDER BY month`).bind(user.id),
+        db.prepare(`SELECT MAX(accepted_at) AS at, SUM(size) AS size FROM submissions s WHERE user_id = ? AND ${ACCEPTED} GROUP BY accepted_at / 86400 ORDER BY at`).bind(user.id),
       ]);
       const { id, ...profile } = user;
-      return { user: profile, projects: byProject!.results, tiers: byTier!.results, months: months!.results };
+      return { user: profile, projects: (byProject!.results as Record<string, unknown>[]).map(share), tiers: byTier!.results, days: days!.results };
     }),
   );

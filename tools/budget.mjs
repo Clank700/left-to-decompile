@@ -13,7 +13,9 @@ const size = (pattern, gzip = true) =>
 const budgets = [
   ["first-load JavaScript (gzip)", size(/^index-.*\.js$/), 95],
   // 9 -> 10: marathon, leaderboards, follows, search, the live corner and project pictures share this one file.
-  ["CSS (gzip)", size(/\.css$/), 10],
+  ["first-load CSS (gzip)", size(/^index-.*\.css$/), 10],
+  // Fetched only by someone looking at a run or at what a person contributed.
+  ["run and impact CSS (gzip)", size(/^(run-panel|impact)-.*\.css$/), 3],
   ["fonts", size(/\.woff2$/, false), 55],
 ];
 

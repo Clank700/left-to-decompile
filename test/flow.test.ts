@@ -385,6 +385,54 @@ describe("push after every match", () => {
   });
 });
 
+describe("a contributor's own run", () => {
+  const run = (who: TestUser, query = "since=0") => call(`/api/me/run?${query}`, { cookie: who.cookie });
+
+  it("caps only reports without a pull request", async () => {
+    await sync(many(3));
+    const row = env.DB.prepare(`INSERT INTO submissions (project_id, fid, fingerprint, user_id, claim_id, size, tier, tier_version, status, created_at, updated_at)
+      VALUES (?, ?, 'x', ?, 'old', 16, 1, 1, 'reported', 1, 1)`);
+    await env.DB.batch(Array.from({ length: 60 }, (_, i) => row.bind(p.id, hex(1000 + i, 32), alice.id)));
+    expect((await claim(alice)).data.claim_id).toBeNull();
+    await env.DB.prepare("UPDATE submissions SET pr_number = 7").run();
+    expect((await claim(alice, { count: 3 })).data.tasks.length).toBe(3);
+  });
+
+  it("shows held work, then each report, and only to its owner", async () => {
+    await sync(many(2));
+    expect((await run(alice)).data).toMatchObject({ claims: [], held: [], submissions: [], started_at: null, cursor: 0 });
+    const c = await claim(alice, { count: 2, agent: "codex" });
+    const before = (await run(alice)).data;
+    expect(before.held.map((h: any) => h.fid)).toEqual([hex(1, 32), hex(2, 32)]);
+    expect(before.claims).toMatchObject([{ agent: "codex", lapsed: 0 }]);
+    await submit(alice, c.data.claim_id, [hex(1, 32)]);
+    const after = (await run(alice, `since=0&from=${before.cursor}`)).data;
+    expect(after.held.length).toBe(1);
+    expect(after.submissions).toMatchObject([{ fid: hex(1, 32), status: "reported", built: 0, pr_number: null }]);
+    expect((await run(alice, `since=0&from=${after.cursor}`)).data.submissions).toEqual([]);
+    expect((await run(bob)).data).toMatchObject({ claims: [], held: [], submissions: [] });
+    expect((await call("/api/me/run?since=0")).status).toBe(401);
+    expect((await run(alice, "since=x")).status).toBe(400);
+  });
+
+  it("tells a lapsed claim from a released one", async () => {
+    await sync(many(2));
+    const c = await claim(alice, { count: 1 });
+    await env.DB.prepare("UPDATE claims SET created_at = created_at - 4000, expires_at = expires_at - 4000").run();
+    expect((await run(alice)).data).toMatchObject({ held: [], claims: [{ lapsed: 1 }] });
+    await env.DB.prepare("UPDATE claims SET expires_at = expires_at + 4000").run();
+    await call("/api/agent/release", { token: alice.agent, body: { claim_ids: [c.data.claim_id] } });
+    await env.DB.prepare("UPDATE claims SET created_at = created_at + 4000").run();
+    expect((await run(alice)).data).toMatchObject({ held: [], claims: [{ lapsed: 0 }] });
+  });
+
+  it("reads only its own new rows", async () => {
+    const plan = async (sql: string) => (await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).all<{ detail: string }>()).results.map((r) => r.detail).join("; ");
+    expect(await plan("SELECT id FROM submissions WHERE user_id = 1 AND status IN ('reported','verified') AND id > 5 AND created_at >= 0 ORDER BY id LIMIT 9"))
+      .toContain("submissions_user (user_id=? AND status=? AND rowid>?)");
+  });
+});
+
 describe("community features", () => {
   const vote = (who: TestUser, id: number, slug: string) => call("/api/me/votes", { cookie: who.cookie, body: { marathon_id: id, project: slug } });
 
@@ -452,6 +500,9 @@ describe("community features", () => {
     clearMemo();
     const board = await call("/api/leaderboard?category=breakthroughs&window=24h");
     expect(board.data.leaderboard).toMatchObject([{ login: owner.login, breakthroughs: 1 }]);
-    expect((await call("/api/me/stats", { cookie: owner.cookie })).data.totals).toMatchObject({ functions: 1, breakthroughs: 1 });
+    expect((await call("/api/me/stats", { cookie: owner.cookie })).data).toMatchObject({
+      totals: { functions: 1, breakthroughs: 1 }, accepted: [{ size: 17, breakthrough: 1 }], shares: [{ functions: 1, bytes: 17, standing: 17, total_bytes: 17 }],
+    });
+    expect((await call(`/api/users/${owner.login}`)).data).toMatchObject({ days: [{ size: 17 }], projects: [{ bytes: 17, standing: 17 }] });
   });
 });

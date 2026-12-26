@@ -27,11 +27,22 @@ uses the header switch.
   same for the same slug. Games in one franchise share a hue. Orange hues are never used.
 - Never add stock or real game art to stand in for a missing picture.
 
-**Alive, honestly** (`live.tsx`, `useLive` in `api.ts`)
-- A line docked in the header (never floating over content) shows real numbers from `/api/pulse`, and "Quiet right now" when there are none.
-- Live data refreshes at most once a minute, only in a visible tab, and stops after ten
-  minutes without input. Countdowns run in the browser. Keep it that way: the free plan
-  pays for every request.
+**Your own run is loud** (`run.tsx`, `run-panel.tsx`, `run.css`)
+- After "Copy my message", Contribute becomes the run: waiting, connected, pieces held, each
+  match landing full width with a thud, then the end. The header shows it on every other page.
+- Every state comes from the contributor's own claims and submissions (`/api/me/run`). LTD only
+  knows ids and sizes, so pieces are drawn from their size. The light passing over a held piece
+  means its claim is alive; it is never progress. A failure is not announced as anything else.
+- Always keep three levels apart: reported by your AI (hollow), matched in the project's build
+  (half), accepted by the maintainer (solid).
+- Refresh: 15 s while waiting for the first ten minutes, then 30 s; 2 min after ten minutes
+  without input; none after two hours, in a hidden tab, or once the run has ended.
+
+**Everyone else is quiet** (`live.tsx`, `useLive` in `api.ts`)
+- The header line shows one total from `/api/pulse`, every five minutes. It must read the same
+  with three AIs or three thousand: no names, no single matches, no motion, no sound.
+- Other live data refreshes at most once a minute, only in a visible tab, and stops after ten
+  minutes without input. Countdowns run in the browser. The free plan pays for every request.
 - Marathon states come from the server, but a passed deadline moves the page on at once.
   "Paused" and "no playable game" get plain words and no countdown.
 
@@ -45,7 +56,7 @@ uses the header switch.
 **Feel** (`feel.ts`)
 - Sounds are synthesised in Web Audio: soft mallet taps in a pentatonic scale, no files.
   They play only when the visitor touches the field, plays the byte game or copies
-  something. Vibration follows the same moments on touch devices that support it.
+  something, or when their own AI connects, reports or gets a match accepted. Vibration follows the same moments on touch devices that support it.
 - One header switch turns both off and is remembered.
 - Motion: fields fill and lines draw when first seen; pressing the field sends a ripple;
   bytes land with a small bounce, wrong ones knock; cards morph into project pages.

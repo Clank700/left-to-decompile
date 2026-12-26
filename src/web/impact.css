@@ -1,0 +1,26 @@
+/* What a person's accepted work adds up to. Loaded with the personal and profile pages. */
+.grown { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; max-width: none; }
+.grown strong { color: var(--ink); font-size: clamp(3rem, 8vw, 6rem); line-height: 1; letter-spacing: -.055em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.grown span { font-size: 1.125rem; }
+.growth { padding: 1rem 10px 0 0; }
+.growth .chart { grid-template-columns: 4.6rem minmax(0, 1fr); min-height: clamp(11rem, 22vw, 17rem); }
+.growth figcaption { padding-left: 4.6rem; }
+.growth .plot .line { stroke: var(--field-ltd); stroke-width: 3; }
+.growth .g0, .growth .g1 { stop-color: var(--field-ltd); }
+.growth .g0 { stop-opacity: .42; }
+.growth .dot { background: var(--field-ltd); box-shadow: 0 0 0 3px var(--card), 0 0 0 7px color-mix(in srgb, var(--field-ltd) 28%, transparent); }
+.impacts { display: grid; gap: 1rem; width: 100%; }
+.impacts > .card { display: grid; grid-template-columns: 6.75rem minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; gap: 1rem clamp(1rem, 3vw, 2.5rem); }
+.impact-text { display: grid; gap: .4rem; }
+.impact-text p { color: var(--soft); }
+.impact-text a { color: inherit; }
+.share strong { color: var(--ink); font-size: clamp(2.25rem, 4.5vw, 3.5rem); line-height: 1; letter-spacing: -.05em; font-weight: 600; }
+.impact-field { height: 10rem; min-width: 0; }
+.impact-key { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; color: var(--soft); font-size: .9375rem; }
+.impact-key span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; margin-right: .5rem; background: var(--k); }
+@media (max-width: 48rem) {
+  .impacts > .card { grid-template-columns: 5rem minmax(0, 1fr); }
+  .impact-field { grid-column: 1 / -1; height: 8rem; }
+  .growth .chart { grid-template-columns: 3.9rem minmax(0, 1fr); }
+  .growth figcaption { padding-left: 3.9rem; }
+}

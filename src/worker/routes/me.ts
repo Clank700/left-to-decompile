@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { followSchema, LIMITS, tokenSchema, voteSchema } from "../../shared/protocol";
+import { followSchema, LIMITS, runSchema, tokenSchema, voteSchema } from "../../shared/protocol";
 import { settle } from "../marathon";
 import { requireUser } from "../auth";
+import { share, SHARES } from "./public";
 import { ApiError, audit, body, isAdmin, now, randomToken, sha256Hex, type Ctx } from "../util";
 
 export async function mintToken(
@@ -84,10 +85,49 @@ export const meRoutes = new Hono<Ctx>()
     if (!meta.changes) throw new ApiError(409, "vote_closed", "Voting is closed or that project is not taking part.");
     return c.json({ ok: true });
   })
+  // The contributor's own run, polled while they watch. Every part is an index range over their
+  // own rows: 20 claims, what those hold, and submissions after `from`.
+  .get("/run", async (c) => {
+    const q = runSchema.safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, "invalid");
+    const { since, from } = q.data;
+    const db = c.env.DB, id = c.get("user").id, t = now();
+    const [claims, first, held, submissions, last] = await db.batch<Record<string, unknown>>([
+      db.prepare(
+        `SELECT x.id, x.project_id, x.created_at, x.expires_at, x.model, x.effort, x.agent,
+                COALESCE(x.heartbeat_at, x.created_at) AS seen_at,
+                -- Ran out by itself while still holding work: nobody released it.
+                x.expires_at <= ?3 AND x.expires_at >= MIN(COALESCE(x.heartbeat_at, x.created_at) + ?4, x.hard_expires_at)
+                  AND EXISTS (SELECT 1 FROM tasks k WHERE k.claim_id = x.id AND k.state = 'open') AS lapsed
+         FROM claims x WHERE x.user_id = ?1 AND x.created_at >= ?2 ORDER BY x.created_at DESC, x.rowid DESC LIMIT 20`,
+      ).bind(id, since, t, LIMITS.leaseSeconds),
+      db.prepare("SELECT MIN(created_at) AS at FROM claims WHERE user_id = ? AND created_at >= ?").bind(id, since),
+      db.prepare(
+        `SELECT k.fid, k.size, k.project_id FROM claims x CROSS JOIN tasks k ON k.claim_id = x.id
+         WHERE x.user_id = ?1 AND x.created_at >= MAX(?2, ?3 - ?4) AND x.expires_at > ?3 AND k.state = 'open'
+         ORDER BY x.created_at, k.size, k.fid`,
+      ).bind(id, since, t, LIMITS.leaseMaxSeconds),
+      db.prepare(
+        `SELECT id, fid, size, project_id, status, match_revision IS NOT NULL AS built, pr_number, created_at FROM submissions
+         WHERE user_id = ?1 AND status IN ('reported','verified','accepted','rejected','expired') AND id > ?2 AND created_at >= ?3
+         ORDER BY id LIMIT ?4`,
+      ).bind(id, from ?? 0, from === undefined ? since : 0, LIMITS.runPage),
+      db.prepare("SELECT MAX(id) AS id FROM submissions"),
+    ]);
+    const subs = submissions!.results, more = subs.length === LIMITS.runPage;
+    const ids = [...new Set([...claims!.results, ...subs].map((r) => r.project_id))];
+    const { results: projects } = await db
+      .prepare("SELECT id, slug, name, repo_full_name AS repo FROM projects WHERE id IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(ids)).all();
+    return c.json({
+      now: t, started_at: first!.results[0]?.at ?? null, claims: claims!.results, held: held!.results, submissions: subs, projects,
+      more, cursor: Number((more ? subs.at(-1)!.id : last!.results[0]?.id) ?? 0),
+    });
+  })
   .get("/stats", async (c) => {
     const db = c.env.DB;
     const id = c.get("user").id;
-    const [totals, pending, recent, marathons] = await db.batch([
+    const [totals, pending, recent, accepted, shares, marathons] = await db.batch([
       db.prepare(
         `SELECT COUNT(*) AS functions, COALESCE(SUM(size), 0) AS bytes, COUNT(DISTINCT project_id) AS projects,
                 COUNT(DISTINCT project_id || '#' || pr_number) AS prs, COALESCE(SUM(breakthrough), 0) AS breakthroughs
@@ -98,6 +138,12 @@ export const meRoutes = new Hono<Ctx>()
         `SELECT p.slug AS project, p.name AS project_name, s.size, s.status, s.breakthrough, COALESCE(s.accepted_at, s.updated_at) AS at
          FROM submissions s JOIN projects p ON p.id = s.project_id WHERE s.user_id = ? ORDER BY s.id DESC LIMIT 20`,
       ).bind(id),
+      // Every accepted match with its date, so one request serves all time spans.
+      db.prepare(
+        `SELECT project_id, size, pr_number, breakthrough, accepted_at FROM submissions
+         WHERE user_id = ? AND status = 'accepted' ORDER BY id DESC LIMIT ?`,
+      ).bind(id, LIMITS.personalHistory),
+      db.prepare(SHARES).bind(id),
       db.prepare(
         `SELECT m.id, m.starts_at, p.name AS project_name, p.slug AS project,
                 (SELECT COUNT(*) FROM submissions s WHERE s.marathon_id = m.id AND s.user_id = ?1 AND s.status = 'accepted') AS functions
@@ -106,7 +152,8 @@ export const meRoutes = new Hono<Ctx>()
          ORDER BY m.starts_at DESC`,
       ).bind(id),
     ]);
-    return c.json({ totals: totals!.results[0], pending: pending!.results[0], recent: recent!.results, marathons: marathons!.results });
+    return c.json({ totals: totals!.results[0], pending: pending!.results[0], recent: recent!.results, accepted: accepted!.results,
+      shares: (shares!.results as Record<string, unknown>[]).map(share), marathons: marathons!.results });
   })
   .post("/profile", async (c) => {
     const { public_profile } = await body(c, z.strictObject({ public_profile: z.boolean() }));

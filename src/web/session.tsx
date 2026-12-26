@@ -1,6 +1,7 @@
 import { createContext, use, useState, type ReactNode } from "react";
 import { api, useApi, useLive, type Follow, type Me, type Project, type Pulse, type State } from "./api";
 import { feel } from "./feel";
+import { RunProvider } from "./run";
 import { signInHere } from "./ui";
 
 interface Session { me: State<Me>; pulse?: Pulse; follow: (f: Follow, on: boolean) => Promise<void> }
@@ -11,7 +12,8 @@ const same = (a: Follow, b: Follow) => a.kind === b.kind && a.value === b.value;
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const loaded = useApi<Me>("/api/me");
-  const pulse = useLive<Pulse>("/api/pulse").data;
+  // Totals for everyone barely change in five minutes, and each visitor pays for each look.
+  const pulse = useLive<Pulse>("/api/pulse", 5 * 60_000).data;
   const [changed, setChanged] = useState<Follow[]>();
   const me: State<Me> = loaded.data && changed ? { data: { ...loaded.data, follows: changed } } : loaded;
   const follow = async (f: Follow, on: boolean) => {
@@ -28,7 +30,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       throw e;
     }
   };
-  return <Context value={{ me, pulse, follow }}>{children}</Context>;
+  return <Context value={{ me, pulse, follow }}><RunProvider me={me.data}>{children}</RunProvider></Context>;
 }
 
 /** Followed directly, or through its console or franchise. */

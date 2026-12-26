@@ -1,45 +1,44 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { clock } from "./api";
+import { counted, useRun, type Phase } from "./run";
 import { useSession } from "./session";
-import { ago, bytes, marathonPhase, plural, reducedMotion, Status, User } from "./ui";
+import { bytes, marathonPhase, num, plural } from "./ui";
 
-/** A line docked in the header, so it never covers content. It shows what is really happening, including nothing. */
+const MINE: Record<Phase, string> = {
+  waiting: "Waiting for your AI", working: "Your AI is working", between: "Your AI is between pieces", empty: "Nothing open for your AI",
+  lost: "Lost touch with your AI", done: "Your run is done", stopped: "Your AI has stopped",
+};
+
+/** Docked in the header, so it never covers content. Your own run comes first; otherwise the calm total. */
 export function Live() {
+  return useRun().run ? <Yours /> : <Everyone />;
+}
+
+function Yours() {
+  const { data, phase, moment } = useRun().run!;
+  const matched = data ? counted(data).length : 0;
+  const text = !data ? "Checking on your AI" : phase === "working" && !matched ? `${MINE.working} on ${plural(data.held.length, "piece")}` : MINE[phase];
+  return (
+    <aside className="pulse mine" aria-label="Your AI">
+      <Link href="/contribute" className={`button ${phase}`} aria-label={`${text}${matched ? `, ${num(matched)} reported` : ""}. See your run.`}>
+        <i aria-hidden="true" />
+        <span className="line">{text}</span>
+        {matched > 0 && <b key={moment?.kind === "matched" ? moment.key : 0} className={moment?.kind === "matched" ? "hit" : undefined}>{num(matched)} reported</b>}
+      </Link>
+    </aside>
+  );
+}
+
+/**
+ * Everyone else's work, as totals only. It never names a person, reacts to a single match, moves or
+ * makes a sound, so it reads the same with three AIs or three thousand.
+ */
+function Everyone() {
   const { pulse } = useSession();
   const [open, setOpen] = useState(false);
-  const [turn, setTurn] = useState(0);
   const [at] = useLocation();
   const box = useRef<HTMLElement>(null);
-  const newest = pulse?.recent[0], known = useRef<string>(undefined);
-  const id = newest && `${newest.project}${newest.at}${newest.status}${newest.size}`;
-  const fresh = Boolean(id && known.current && known.current !== id && clock() - newest!.at < 600);
-
-  const lines: string[] = [];
-  if (pulse) {
-    const { working: w, last_day: d, marathon: m } = pulse;
-    if (fresh && newest) lines.push(`Just in: ${bytes(newest.size)} of ${newest.project_name}`);
-    if (m && marathonPhase(m) === "live") lines.push(`Marathon on now${m.winner_name ? `: ${m.winner_name}` : ""}`);
-    if (w.functions) lines.push(`${plural(w.agents, "AI")} working on ${plural(w.functions, "piece")}`);
-    if (d.functions) lines.push(`${bytes(d.bytes)} rebuilt in 24 hours`);
-    if (newest && !fresh) lines.push(`Last match ${ago(newest.at)}`);
-    if (!lines.length) lines.push("Quiet right now");
-  }
-  const count = lines.length;
-
-  // Each refresh runs through the lines twice and then rests.
-  useEffect(() => {
-    setTurn(0);
-    if (count < 2 || reducedMotion()) return;
-    let n = 0;
-    const timer = setInterval(() => {
-      setTurn(++n);
-      if (n >= count * 2) clearInterval(timer);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [pulse?.now, count]);
-  useEffect(() => () => { known.current = id; }, [id]);
-  useEffect(() => { if (id && !known.current) known.current = id; }, [id]);
   useEffect(() => setOpen(false), [at]);
   useEffect(() => {
     if (!open) return;
@@ -52,29 +51,24 @@ export function Live() {
 
   // The empty box keeps its place, so nothing jumps when the numbers arrive.
   if (!pulse) return <aside className="pulse" />;
-  const busy = pulse.working.functions > 0, m = pulse.marathon;
+  const { working: w, last_day: d, marathon: m } = pulse;
+  const line = m && marathonPhase(m) === "live" ? `Marathon on now${m.winner_name ? `: ${m.winner_name}` : ""}`
+    : w.agents ? `${plural(w.agents, "AI")} working now`
+    : d.functions ? `${bytes(d.bytes)} rebuilt in 24 hours` : "Quiet right now";
   return (
     <aside className="pulse" ref={box} aria-label="Happening now">
-      <button type="button" aria-expanded={open} aria-label={`Happening now: ${lines[turn % count]}`} onClick={() => setOpen(!open)}>
-        <i key={pulse.now} className={busy ? "on" : ""} aria-hidden="true" />
-        <span key={lines[turn % count]} className="line">{lines[turn % count]}</span>
+      <button type="button" aria-expanded={open} aria-label={`Happening now: ${line}`} onClick={() => setOpen(!open)}>
+        <i className={w.agents ? "on" : ""} aria-hidden="true" />
+        <span className="line">{line}</span>
       </button>
       {open && (
         <div className="pulse-panel">
           <dl>
-            <div><dd>{pulse.working.agents}</dd><dt>{pulse.working.agents === 1 ? "AI working" : "AIs working"}</dt></div>
-            <div><dd>{pulse.working.functions}</dd><dt>pieces in hand</dt></div>
-            <div><dd>{bytes(pulse.last_day.bytes)}</dd><dt>in 24 hours</dt></div>
+            <div><dd>{num(w.agents)}</dd><dt>{w.agents === 1 ? "AI working" : "AIs working"}</dt></div>
+            <div><dd>{num(w.functions)}</dd><dt>pieces in hand</dt></div>
+            <div><dd>{bytes(d.bytes)}</dd><dt>in 24 hours</dt></div>
           </dl>
           {m && <p><Link href="/marathon">{{ voting: "Vote for the next marathon", scheduled: "Next marathon", live: "Marathon on now", ended: "Marathon results" }[marathonPhase(m, clock())]}{m.winner_name && `: ${m.winner_name}`}</Link></p>}
-          {pulse.recent.length ? (
-            <ul>
-              {pulse.recent.slice(0, 5).map((r, i) => (
-                <li key={i}><Link href={`/projects/${r.project}`}>{r.project_name}</Link><b>{bytes(r.size)}</b>
-                  <span><Status value={r.status} />{r.breakthrough ? ", breakthrough" : ""} · <User login={r.login} /> · {ago(r.at)}</span></li>
-              ))}
-            </ul>
-          ) : <p className="muted">Nothing reported yet. The first match will show up here.</p>}
           <p><Link href="/activity">All activity</Link></p>
         </div>
       )}

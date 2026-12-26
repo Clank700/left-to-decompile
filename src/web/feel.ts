@@ -1,6 +1,7 @@
 /**
  * Sound and vibration. Everything is synthesised, so there is nothing to download, and
- * nothing plays unless the visitor touches something that is meant to be played with.
+ * nothing plays unless the visitor touches something that is meant to be played with, or their
+ * own AI gets something done. Other people's work never makes a sound.
  * One switch in the header turns both off.
  */
 const KEY = "ltd-feel";
@@ -89,5 +90,15 @@ export const feel = {
     () => hits.forEach((hit, i) => (hit ? tap(note(5 + i), 0.15, 0.4, i * 0.09) : tap(105, 0.2, 0.13, i * 0.09))),
     hits.flatMap((hit) => (hit ? [14, 76] : [34, 56])),
   ),
+  /** A match by your own AI: a falling thud, then one note per match. */
+  slam: (count: number) => play(() => {
+    const t = ctx!.currentTime, o = new OscillatorNode(ctx!, { frequency: 150 }), g = new GainNode(ctx!, { gain: 0.6 });
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.22);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(g).connect(bus!);
+    o.start(t);
+    o.stop(t + 0.52);
+    for (let i = 0; i < Math.min(count, 6) + 2; i++) tap(note(5 + i), 0.13, 0.7, 0.2 + i * 0.08);
+  }, [70, 60, 30]),
   done: () => play(() => [5, 7, 8, 10, 12].forEach((n, i) => tap(note(n), 0.13, 0.85, 0.42 + i * 0.085)), [14, 76, 14, 76, 14, 76, 14, 90, 30, 40, 60]),
 };

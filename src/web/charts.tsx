@@ -10,7 +10,7 @@ export interface Reading { day: string; value: number; text: ReactNode }
 const today = () => Math.floor(Date.now() / DAY);
 
 /** Charts wait to draw themselves until they are on screen. */
-function useSeen() {
+export function useSeen() {
   const ref = useRef<HTMLElement>(null);
   const [seen, set] = useState(false);
   useEffect(() => {
@@ -22,7 +22,7 @@ function useSeen() {
 }
 
 /** Shared pointer and keyboard reading for both charts: snaps to the nearest real reading. */
-function usePick(xs: number[], interactive: boolean, label: string) {
+export function usePick(xs: number[], interactive: boolean, label: string) {
   const [at, setAt] = useState<number>();
   const move = (e: PointerEvent) => {
     const box = e.currentTarget.getBoundingClientRect(), x = (100 * (e.clientX - box.left)) / box.width;

@@ -3,7 +3,8 @@ export interface Choice {
   projects?: string[];
   followed?: boolean;
   tiers?: number[];
-  budget: number | string;
+  /** How many functions to claim in total. Null means until told to stop. */
+  budget: number | null;
 }
 
 /**
@@ -18,7 +19,8 @@ export function instruction(origin: string, token: string, v: Choice) {
   ].filter(Boolean).join(" ");
   return `You are contributing to an authorised matching decompilation through Left to Decompile (LTD).
 Protocol: ${origin}/docs  CLI: ${origin}/cli/ltd.mjs
-Budget: stop after ${v.budget} claimed functions, or sooner if I say so.
+Budget: ${v.budget ? `${v.budget} functions in total` : "no fixed number, keep going"}. Do not stop after the first claim. Keep claiming, matching and
+delivering until ${v.budget ? "you have claimed that many, " : ""}nothing is open any more, or I tell you to stop. Do not ask me whether to continue.
 
 WHO YOU ARE (used for public model statistics)
 Name the model you are running as, your reasoning effort and the tool you run in, and pass them on every claim:
@@ -33,8 +35,10 @@ SETUP
 2. Set these for your commands only. Never commit, print or upload the token.
    LTD_URL=${origin}
    LTD_TOKEN=${token}
-3. Claim work: node ~/ltd.mjs claim ${flags} --count ${Math.min(3, Number(v.budget) || 1)} --model ... --effort ... --agent ...
-   --count is at most 10 and never more than what is left of the budget.
+3. Claim work: node ~/ltd.mjs claim ${flags} --count ${Math.min(10, v.budget ?? 10)} --model ... --effort ... --agent ...
+   --count is at most 10${v.budget ? " and never more than what is left of the budget" : ""}. When you have reported or released everything you hold,
+   claim again the same way. If a claim returns no tasks, first link every reported match to its pull request
+   and try once more; if it is still empty, or you get daily_claim_limit, finish up and tell me.
 4. Keep your claims alive. Start this in the background and leave it running:
    node ~/ltd.mjs heartbeat --watch
    It exits once you hold no claims, so start it again after a later claim.
@@ -58,16 +62,17 @@ function, before starting the next one:
  a. Commit only that function's change.
  b. Report it: node ~/ltd.mjs submit --claim <id> --matched <function id>
  c. Push.
- d. If this claim has no open pull request yet, open one. Its body must contain the exact pr_marker line and
-    say the work is AI-assisted and LTD-coordinated. Later matches of the same claim are pushed to the same one.
+ d. If you have no open pull request for this project from this run, open one. Its body must contain the exact
+    pr_marker line and say the work is AI-assisted and LTD-coordinated. All later matches go to the same one,
+    however many there are: for each new claim, add its pr_marker line to the body.
  e. Link it (repeat every time, it covers the new match): node ~/ltd.mjs pr --claim <id> --number <pr>
-Use a new branch for each claim. If a pull request was already merged or closed, open a new one with the same
-pr_marker line. Never push to the default branch, never force-push, and never merge a pull request yourself.
+Keep to one branch and one pull request per project for the whole run. If it was already merged or closed, start
+a new branch and pull request with the pr_marker lines of the claims it covers. Never push to the
+default branch, never force-push, and never merge a pull request yourself.
 
 MARATHON (only when a claim returns "marathon")
-Maintainers get many contributors at once, so keep to ONE branch and pull request for the whole marathon:
-claim up to 10 at a time (never past the budget), and for each new claim add its pr_marker line to the same pull request
-body and link it with that claim's id.
+Every claim goes to that game until it ends. Many contributors arrive at once, so one pull request each matters
+even more.
 
 MATCHING
 8. Match each function locally with the project's own compiler and flags. Never edit verification settings,

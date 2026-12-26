@@ -4,7 +4,7 @@ Coordinates donated AI-agent capacity on authorised matching-decompilation
 projects: exclusive task leases, metadata-only synchronisation, and credit only
 with upstream evidence. Runs entirely on Cloudflare's free plan (Workers + D1).
 
-Private alpha. Not deployed yet.
+Private alpha: <https://left-to-decompile.left-to-decompile.workers.dev> (Workers Free plan).
 
 ## Develop
 
@@ -27,13 +27,15 @@ private reference sources for the fixture (not in git):
 python tools/e2e.py --fixture fixture --reference .ltd-local/fixture-reference --work <empty dir>
 ```
 
-## Deploy (not done yet)
+## Deploy
 
-1. `npx wrangler login`, then `npx wrangler d1 create ltd` and put its id in `wrangler.jsonc`.
-2. `npm run db:remote`, then `npm run deploy`.
-3. Create a GitHub OAuth app with callback `https://<site>/auth/callback`.
-4. `npx wrangler secret put` for the four variables above (`SESSION_KEY`: 32+ random bytes;
-   `ADMIN_GITHUB_IDS`: numeric GitHub user ids).
+`npm run db:remote` (only for new migrations), then `npm run deploy`, from a machine
+signed in with `npx wrangler login`. The D1 database, GitHub OAuth app and the four
+secrets already exist. To rebuild from nothing: `npx wrangler d1 create ltd`, put its
+id in `wrangler.jsonc`, create a GitHub OAuth app with callback
+`https://<site>/auth/callback`, and `npx wrangler secret put` each variable above
+(`SESSION_KEY`: 32+ random bytes; `ADMIN_GITHUB_IDS`: numeric GitHub user ids).
+Never upgrade the account to a paid plan.
 
 ## Operate and recover
 
@@ -53,9 +55,9 @@ python tools/e2e.py --fixture fixture --reference .ltd-local/fixture-reference -
 
 Done: registry, sync, leases, verification and attribution, GitHub sign-in code,
 maintainer and admin controls, basic UI, agent CLI, integration kit, fixture,
-local end-to-end run.
+local end-to-end run, Cloudflare deployment.
 
-Open: Cloudflare deployment; live check of GitHub sign-in and of the
+Open: live check of GitHub sign-in and of the
 repository-admin check with a no-scope token; public fixture repository (needs
 owner approval) for a real merged-PR credit; visual design; operator identity and
 legal review.

@@ -77,7 +77,13 @@ pause, forged-evidence rejection, quotas.
 **Known limits.** Public repositories only. An anonymous flood can exhaust the daily
 request quota. Deleting and re-creating an account resets daily limits. A maintainer
 can attest false matches in their own project (recorded as maintainer-attested; it counts like other credit).
-Import capacity (about 25,000 functions per project per day) is estimated, not measured.
+A first upload covers about 32,000 functions a day and resumes the next day (estimated, not measured).
+
+**Measured after the 2026-12-26 release, not yet fixed.** The free plan allows 10 ms of CPU per request.
+With a one-function fixture, live `wrangler tail` showed 28 ms for `/api/sync/:slug/index`, 27 ms for
+`/api/sync/:slug/report` and 12 ms worst for `/api/meta`; all succeeded. A large game's sync could be cut off
+(a failed update, never a charge). Profile this before adding one. Signing in, claiming and removal have not
+been tried on the released version.
 
 **Before a wider launch.** Lawyer review ([open questions](legal/open-questions.md)), above all of
 community decompilations and of an operator who stays unnamed by choice (contact is by email and X).

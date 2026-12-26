@@ -58,9 +58,14 @@ export async function call(path: string, opts: { token?: string; cookie?: string
     if (opts.origin !== null) headers.origin = opts.origin ?? ORIGIN;
   }
   if (opts.body !== undefined) headers["content-type"] = "application/json";
+  // Like the exporter: a report is compared with the newest copy unless the test says otherwise.
+  const synced = path.match(/^\/api\/sync\/([^/]+)\/report$/)?.[1];
+  const body = synced && opts.body && !("based_on" in (opts.body as object))
+    ? { ...(opts.body as object), based_on: await env.DB.prepare("SELECT sync_revision FROM projects WHERE slug = ?").bind(synced).first("sync_revision") }
+    : opts.body;
   const res = await app.request(
     `${ORIGIN}${path}`,
-    { method: opts.method ?? (opts.body === undefined ? "GET" : "POST"), headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) },
+    { method: opts.method ?? (opts.body === undefined ? "GET" : "POST"), headers, body: body === undefined ? undefined : JSON.stringify(body) },
     env,
   );
   return { status: res.status, data: (await res.json()) as any };

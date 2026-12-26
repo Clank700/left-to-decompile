@@ -80,6 +80,8 @@ export const reportSchema = z.strictObject({
   schema: z.literal("ltd.report/1"),
   target: z.string().regex(/^[A-Za-z0-9._-]{1,48}$/),
   revision: hex(40, 40),
+  /** The index `revision` this difference was computed against. */
+  based_on: hex(40, 40).nullable(),
   committed_at: z.number().int().positive(),
   functions: z
     .array(

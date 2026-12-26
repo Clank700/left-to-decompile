@@ -19,6 +19,8 @@ class SyncStub(BaseHTTPRequestHandler):
     state: dict[str, dict] = {}
     posts: list[dict] = []
     closed = False
+    revision = None
+    conflicts = 0
 
     def log_message(self, _format: str, *args: object) -> None:
         pass
@@ -31,7 +33,7 @@ class SyncStub(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         rows = [self.state[k] for k in sorted(self.state)]
-        body = {"functions": rows, "next": None}
+        body = {"revision": self.revision, "functions": rows, "next": None}
         self._json(200, body)
 
     def do_POST(self) -> None:  # noqa: N802
@@ -40,6 +42,12 @@ class SyncStub(BaseHTTPRequestHandler):
             return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.posts.append(body)
+        if self.conflicts:
+            type(self).conflicts -= 1
+            type(self).revision = "f" * 40
+            self._json(409, {"error": {"code": "stale_index"}})
+            return
+        type(self).revision = body["revision"]
         for item in body["functions"]:
             self.state[item["id"]] = {**item, "matched": int(item["matched"])}
         for ident in body["remove"]:
@@ -59,6 +67,8 @@ class ExportTests(unittest.TestCase):
     def setUp(self) -> None:
         SyncStub.state = {}
         SyncStub.posts = []
+        SyncStub.revision = None
+        SyncStub.conflicts = 0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), SyncStub)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -123,6 +133,13 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(SyncStub.posts[0]["functions"], [])
         self.assertEqual(SyncStub.posts[0]["remove"], [])
         self.assertTrue(SyncStub.posts[0]["final"])
+
+    def test_compares_again_when_the_index_moved(self) -> None:
+        self.write_report(3)
+        SyncStub.conflicts = 1
+        self.assertEqual(self.run_export(), 0)
+        self.assertEqual([p["based_on"] for p in SyncStub.posts], [None, "f" * 40])
+        self.assertEqual(len(SyncStub.state), 3)
 
     def run_export_with(self, units: list) -> int:
         self.report.write_text(json.dumps({"units": units}), encoding="utf-8")

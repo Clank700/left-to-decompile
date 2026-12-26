@@ -176,7 +176,7 @@ def build_functions(report: dict[str, Any], target: str, fingerprints: dict[tupl
 
 def validate_report_body(body: dict[str, Any]) -> None:
     import re
-    keys = {"schema", "target", "revision", "committed_at", "functions", "final"}
+    keys = {"schema", "target", "revision", "based_on", "committed_at", "functions", "final"}
     if not isinstance(body, dict) or not keys.issubset(body) or set(body) - (keys | {"remove", "meta"}):
         raise ExportError("report body has fields outside the ltd.report/1 schema")
     if (body["schema"] != "ltd.report/1" or not isinstance(body["target"], str)
@@ -184,6 +184,8 @@ def validate_report_body(body: dict[str, Any]) -> None:
         raise ExportError("invalid schema or target")
     if not isinstance(body["revision"], str) or not re.fullmatch(r"[0-9a-f]{40}", body["revision"]):
         raise ExportError("revision must be 40 lowercase hex characters")
+    if body["based_on"] is not None and not re.fullmatch(r"[0-9a-f]{40}", str(body["based_on"])):
+        raise ExportError("index revision must be 40 lowercase hex characters")
     if isinstance(body["committed_at"], bool) or not isinstance(body["committed_at"], int) or body["committed_at"] <= 0:
         raise ExportError("committed_at must be a positive integer")
     if not isinstance(body["final"], bool):
@@ -234,13 +236,16 @@ def request_json(url: str, token: str, payload: dict[str, Any] | None = None) ->
     return parsed
 
 
-def get_index(base: str, slug: str, token: str) -> dict[str, dict[str, Any]]:
+def get_index(base: str, slug: str, token: str) -> tuple[str | None, dict[str, dict[str, Any]]]:
+    revision: str | None = None
     result: dict[str, dict[str, Any]] = {}
     after: str | None = None
     cursors: set[str] = set()
     while True:
         query = "" if after is None else "?after=" + urllib.parse.quote(after, safe="")
         page = request_json(f"{base}/api/sync/{slug}/index{query}", token)
+        if after is None:
+            revision = page.get("revision")
         rows = page.get("functions")
         if not isinstance(rows, list):
             raise ExportError("index response is missing functions array")
@@ -255,7 +260,7 @@ def get_index(base: str, slug: str, token: str) -> dict[str, dict[str, Any]]:
             raise ExportError("invalid pagination cursor in index response")
         cursors.add(nxt)
         after = nxt
-    return result
+    return revision, result
 
 
 def chunks(functions: list[dict[str, Any]], removed: list[str], metadata: dict[str, Any]) -> list[dict[str, Any]]:
@@ -326,38 +331,43 @@ def main(argv: list[str] | None = None) -> int:
         token = os.environ.get("LTD_SYNC_TOKEN") or (oidc_token(manifest["url"]) if not offline else None)
         if not offline and not token:
             raise ExportError("set LTD_SYNC_TOKEN or run in GitHub Actions with OIDC token request variables")
-        if offline:
-            current: dict[str, dict[str, Any]] = {}
-        else:
-            current = get_index(manifest["url"], manifest["slug"], token or "")
         local = {fn["id"]: fn for fn in functions}
-        changed = [fn for fn in functions if fn["id"] not in current or any(current[fn["id"]].get(k) != fn[k] for k in ("unit", "size", "matched", "fingerprint"))]
-        removed = sorted(set(current) - set(local))
-        if len(removed) > len(current) // 2 and not args.allow_mass_removal:
-            raise ExportError(f"this report would remove {len(removed)} of {len(current)} functions; "
-                              "check the build step, or pass --allow-mass-removal if that is intended")
-        metadata = {"schema": "ltd.report/1", "target": manifest["target"], "revision": revision, "committed_at": committed_at,
-                    "meta": manifest["meta"]}
-        payloads = chunks(changed, removed, metadata)
-        if args.check:
-            matched = [fn for fn in functions if fn["matched"]]
-            total, done = sum(fn["size"] for fn in functions), sum(fn["size"] for fn in matched)
-            print(f"ok: {manifest['slug']} ({manifest['target']}) for {manifest['url']}")
-            print(f"functions: {len(matched)} of {len(functions)} matched")
-            print(f"bytes: {done} of {total} matched ({100 * done / total:.2f}%)")
-            print("one entry, as LTD would receive it: " + json.dumps(functions[0]))
-        elif args.dry_run:
-            print(json.dumps(payloads, indent=2))
-        else:
-            for sent, body in enumerate(payloads):
-                try:
-                    request_json(f"{manifest['url']}/api/sync/{manifest['slug']}/report", token or "", body)
-                except ExportError as exc:
-                    if "sync_quota" not in str(exc):
-                        raise
-                    raise ExportError(f"daily upload limit reached after {sent} of {len(payloads)} parts. Nothing is lost: "
-                                      "run this again after 00:00 UTC and it continues where it stopped") from exc
-            print(json.dumps({"uploaded_chunks": len(payloads), "changed": len(changed), "removed": len(removed)}))
+        for attempt in range(3):
+            based_on, current = (None, {}) if offline else get_index(manifest["url"], manifest["slug"], token or "")
+            changed = [fn for fn in functions if fn["id"] not in current or any(current[fn["id"]].get(k) != fn[k] for k in ("unit", "size", "matched", "fingerprint"))]
+            removed = sorted(set(current) - set(local))
+            if len(removed) > len(current) // 2 and not args.allow_mass_removal:
+                raise ExportError(f"this report would remove {len(removed)} of {len(current)} functions; "
+                                  "check the build step, or pass --allow-mass-removal if that is intended")
+            metadata = {"schema": "ltd.report/1", "target": manifest["target"], "revision": revision, "based_on": based_on, "committed_at": committed_at,
+                        "meta": manifest["meta"]}
+            payloads = chunks(changed, removed, metadata)
+            if args.check:
+                matched = [fn for fn in functions if fn["matched"]]
+                total, done = sum(fn["size"] for fn in functions), sum(fn["size"] for fn in matched)
+                print(f"ok: {manifest['slug']} ({manifest['target']}) for {manifest['url']}")
+                print(f"functions: {len(matched)} of {len(functions)} matched")
+                print(f"bytes: {done} of {total} matched ({100 * done / total:.2f}%)")
+                print("one entry, as LTD would receive it: " + json.dumps(functions[0]))
+            elif args.dry_run:
+                print(json.dumps(payloads, indent=2))
+            else:
+                for sent, body in enumerate(payloads):
+                    try:
+                        request_json(f"{manifest['url']}/api/sync/{manifest['slug']}/report", token or "", body)
+                    except ExportError as exc:
+                        if "stale_index" in str(exc) and attempt < 2:
+                            break
+                        if "sync_quota" not in str(exc):
+                            raise
+                        raise ExportError(f"daily upload limit reached after {sent} of {len(payloads)} parts. Nothing is lost: "
+                                          "run this again after 00:00 UTC and it continues where it stopped") from exc
+                else:
+                    print(json.dumps({"uploaded_chunks": len(payloads), "changed": len(changed), "removed": len(removed)}))
+                    break
+                continue
+            if offline:
+                break
     except ProjectClosed:
         print("LTD no longer lists this project. You can delete .ltd/ and .github/workflows/ltd.yml.")
     except (ExportError, ValueError) as exc:

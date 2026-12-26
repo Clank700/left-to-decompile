@@ -67,13 +67,15 @@ export const syncRoutes = new Hono<Ctx>()
   .get("/:slug/index", async (c) => {
     const { project } = await authorise(c);
     const after = c.req.query("after") ?? "";
-    const { results } = await c.env.DB.prepare(
-      `SELECT fid AS id, unit, size, fingerprint, state = 'matched' AS matched FROM tasks
-       WHERE project_id = ? AND fid > ? AND state != 'removed' ORDER BY fid LIMIT 1000`,
-    )
-      .bind(project.id, after)
-      .all<{ id: string }>();
-    return c.json({ functions: results, next: results.length === 1000 ? results[999]!.id : null });
+    const [version, rows] = await c.env.DB.batch<Record<string, unknown>>([
+      c.env.DB.prepare("SELECT sync_revision FROM projects WHERE id = ?").bind(project.id),
+      c.env.DB.prepare(
+        `SELECT fid AS id, unit, size, fingerprint, state = 'matched' AS matched FROM tasks
+         WHERE project_id = ? AND fid > ? AND state != 'removed' ORDER BY fid LIMIT 1000`,
+      ).bind(project.id, after),
+    ]);
+    const results = rows!.results;
+    return c.json({ revision: version!.results[0]!.sync_revision, functions: results, next: results.length === 1000 ? results[999]!.id : null });
   })
   .post("/:slug/report", async (c) => {
     const { project, claims } = await authorise(c);

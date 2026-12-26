@@ -34,9 +34,11 @@ export async function applyReport(db: D1Database, project: SyncProject, report: 
     db
       .prepare(
         `UPDATE projects SET sync_revision = ?2, sync_committed_at = ?3
-         WHERE id = ?1 AND (sync_committed_at IS NULL OR sync_committed_at <= ?3)`,
+         -- A difference only makes sense on the copy it was taken from, or on its own earlier parts.
+         WHERE id = ?1 AND (sync_committed_at IS NULL OR sync_committed_at <= ?3)
+           AND (sync_revision IS ?4 OR sync_revision = ?2)`,
       )
-      .bind(project.id, report.revision, report.committed_at),
+      .bind(project.id, report.revision, report.committed_at, report.based_on),
     // Accepted credit stays in history, but a regressed function can be repaired.
     db
       .prepare(
@@ -105,7 +107,8 @@ export async function applyReport(db: D1Database, project: SyncProject, report: 
       )
       .bind(project.id, removed, report.revision),
   ]);
-  if (!mark!.meta.changes) throw stale();
+  if (!mark!.meta.changes)
+    throw new ApiError(409, "stale_index", "The index changed since this report was compared with it. Compare again and resend.");
 
   if (report.final) await finishSync(db, project.id, report);
 }

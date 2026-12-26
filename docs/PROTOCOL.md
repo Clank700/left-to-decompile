@@ -27,7 +27,7 @@ Auth: `Authorization: Bearer <token>`, where the token is either
   `schedule` or `workflow_dispatch` run on the default branch.
 
 `GET /api/sync/{slug}/index?after={id}` returns
-`{ functions: [{id, unit, size, fingerprint, matched: 0|1}], next: id|null }`
+`{ revision: sha|null, functions: [{id, unit, size, fingerprint, matched: 0|1}], next: id|null }`
 (1000 per page). Compare it with the local report and send only differences.
 
 `POST /api/sync/{slug}/report`
@@ -37,6 +37,7 @@ Auth: `Authorization: Bearer <token>`, where the token is either
   "schema": "ltd.report/1",
   "target": "v1",
   "revision": "<40 hex git commit the report was built from>",
+  "based_on": "<revision from the first index page, or null>",
   "committed_at": 1766700000,
   "functions": [{ "id": "…32", "unit": "…16", "size": 64, "matched": false, "fingerprint": "…32" }],
   "remove": ["…32"],
@@ -44,6 +45,9 @@ Auth: `Authorization: Bearer <token>`, where the token is either
   "meta": { "marathon": false, "franchise": "Series", "cover": "png", "banner": "webp" }
 }
 ```
+
+If the index moved since `based_on`, the report is refused with `stale_index`: read the index
+again and resend. Later parts of the same `revision` are accepted.
 
 `meta` is optional and describes the repository: marathon opt-in, franchise and which art files
 sit in `.ltd/`. It is applied with the final chunk.

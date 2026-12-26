@@ -212,6 +212,14 @@ describe("verification and attribution", () => {
     expect(await credit()).toBe(0);
   });
 
+  it("refuses a difference taken from a copy that has since changed", async () => {
+    await sync(many(1), { revision: "a".repeat(40), committed_at: 1000 });
+    await sync([fn(2)], { revision: "b".repeat(40), committed_at: 1500 });
+    const late = await sync([], { revision: "c".repeat(40), committed_at: 2000, based_on: "a".repeat(40) });
+    expect(late.status).toBe(409);
+    expect(late.data.error).toBe("stale_index");
+  });
+
   it("gives no credit when another merge landed since the last unmatched report", async () => {
     const id = await submitted();
     github(pull(id), "b".repeat(40));
@@ -434,7 +442,7 @@ describe("review regressions", () => {
     const stale = { id: p.id, target: "v1", sync_committed_at: null, last_revision: null };
     await sync(many(1), { revision: "b".repeat(40), committed_at: 3000 });
     // A request that read the project before the newer report landed.
-    await expect(applyReport(env.DB, stale, report([fn(1, { matched: true })], { committed_at: 2000 }) as never, "maintainer")).rejects.toThrow();
+    await expect(applyReport(env.DB, stale, report([fn(1, { matched: true })], { committed_at: 2000, based_on: null }) as never, "maintainer")).rejects.toThrow();
     expect(await state(hex(1, 32))).toBe("open");
     expect(await env.DB.prepare("SELECT last_revision FROM projects").first("last_revision")).toBe("b".repeat(40));
   });

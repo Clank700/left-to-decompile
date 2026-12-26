@@ -56,7 +56,7 @@ it("keeps each agent operation within its row budget", async () => {
 
   for (let i = 0; i < 10; i++) {
     const chunk = functions.slice(i * 200, i * 200 + 200);
-    await run("sync 200 new", `/api/sync/${p.slug}/report`, p.sync, report(chunk, { final: i === 9 }));
+    await run("sync 200 new", `/api/sync/${p.slug}/report`, p.sync, report(chunk, { final: i === 9, based_on: null }));
   }
   const claim = await run("claim 3 of 2000", "/api/agent/claim", owner.agent, { count: 3, max_tier: 6 });
   await run("claim, nothing open", "/api/agent/claim", owner.agent, { count: 3, tiers: [6] });
@@ -83,7 +83,7 @@ it("refreshes a contributor's run from its new rows only", async () => {
   await env.DB.batch(Array.from({ length: 500 }, (_, i) => old.bind(p.id, i.toString(16).padStart(32, "0"), who.id)));
   const post = (path: string, token: string, body: unknown) =>
     app.request(`${ORIGIN}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) }, env);
-  await post(`/api/sync/${p.slug}/report`, p.sync, report(Array.from({ length: 50 }, (_, i) => fn(i + 1000, { size: 20 }))));
+  await post(`/api/sync/${p.slug}/report`, p.sync, report(Array.from({ length: 50 }, (_, i) => fn(i + 1000, { size: 20 })), { based_on: null }));
   // A large game: 500 results already waiting stay within one account's share of it.
   await env.DB.prepare(`UPDATE projects SET stats_json = json_set(stats_json, '$.total', 4000)`).run();
   for (let i = 0; i < 2; i++) await post("/api/agent/claim", who.agent, { count: 10 });

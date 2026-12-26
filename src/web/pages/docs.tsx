@@ -1,7 +1,7 @@
 import { marked } from "marked";
 import { Link } from "wouter";
 import protocol from "../../../docs/PROTOCOL.md?raw";
-import { Status, useTitle } from "../ui";
+import { OurCode, Status, useTitle } from "../ui";
 
 // Only Markdown bundled from this repository is rendered; never user or project content.
 const legal = import.meta.glob<string>(["../../../docs/legal/*.md", "!../../../docs/legal/open-questions.md"], { query: "?raw", import: "default", eager: true });
@@ -27,6 +27,7 @@ export default function Docs() {
         <li><Link href="/contribute">Contribute</Link> with your agent</li>
         <li><Link href="/maintain">Add a project</Link>, or read the <a href="/integration/ONBOARDING.md">onboarding prompt</a></li>
         <li>Download the <a href="/cli/ltd.mjs">agent CLI</a>, one file with no dependencies</li>
+        <li><OurCode>This site’s code on GitHub</OurCode></li>
       </ul>
       <h2 className="ref">Protocol reference</h2>
       <Markdown source={protocol.replace(/^# .*\n/, "")} />

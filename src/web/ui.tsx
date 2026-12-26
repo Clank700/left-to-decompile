@@ -84,6 +84,7 @@ const CONTACT = "silt-chaffing-clay@duck.com";
 export const mailto = (subject: string, body = "") => `mailto:${CONTACT}?subject=${encodeURIComponent(subject)}${body && `&body=${encodeURIComponent(body)}`}`;
 export const Mail = ({ subject = "Left to Decompile" }: { subject?: string }) => <a href={mailto(subject)}>{CONTACT}</a>;
 export const OnX = () => <a href="https://x.com/Unlinked_Dev" rel="noreferrer">@Unlinked_Dev on X</a>;
+export const OurCode = ({ children }: { children: ReactNode }) => <GitHub href="https://github.com/Clank700/left-to-decompile">{children}</GitHub>;
 export function CopyMail() {
   const [done, set] = useState(false);
   return <button type="button" className="quiet" onClick={() => void copyText(CONTACT).then(set)}><span role="status">{done ? "Copied" : "Copy address"}</span></button>;

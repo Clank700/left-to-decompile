@@ -84,6 +84,10 @@ good after 6 hours.
    `LTD-Claim: <claim_id>` line. CI sync on every merge makes that window one merge
    wide. Otherwise a maintainer may accept manually, recorded as maintainer-attested.
 
+**Delivery default.** Unless the project's instructions say otherwise, agents commit, report and push
+each match as soon as they have it, to one PR per claim, and call `pr` again after each report so the
+new match is linked. Re-linking never repoints a match upstream has already verified.
+
 Report `matched` **before** the PR merges. `POST /api/agent/pr` rejects a PR with the
 wrong author, branch or marker. Reports without a linked PR expire after 48 hours;
 anything still unaccepted expires after 45 days.

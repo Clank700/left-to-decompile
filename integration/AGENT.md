@@ -35,6 +35,10 @@ Avoid new dependencies unless project maintainers approve them. Do not change co
 
 ## PR rules
 
+LTD's default, used when this section does not say otherwise: the contributor's agent commits and
+pushes every matched function as soon as it has it, to one pull request per claim. Write here if you
+want something else (batching, one pull request per function, a title format, no agent pushes).
+
 Report `matched` to LTD first, then open the pull request, then link it with `ltd.mjs pr`. The PR body MUST contain a line in this exact form: `LTD-Claim: <claim_id>`. State that the contribution is AI-assisted and LTD-coordinated. Follow all normal project review and testing requirements.
 
 ## AI disclosure

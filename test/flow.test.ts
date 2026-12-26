@@ -353,3 +353,20 @@ describe("public statistics", () => {
     expect(list.data.projects.map((p: any) => p.history.length)).toEqual([1, 1]);
   });
 });
+
+describe("push after every match", () => {
+  it("links later matches to the same PR without repointing verified ones", async () => {
+    await sync(many(2));
+    const c = await claim(alice, { count: 2 });
+    const id = c.data.claim_id as string;
+    const link = (pr_number: number) => call("/api/agent/pr", { token: alice.agent, body: { claim_id: id, pr_number } });
+    github(pull(id, { merged: false, state: "open" }));
+    await submit(alice, id, [hex(1, 32)]);
+    expect((await link(7)).data.linked).toBe(1);
+    await sync([fn(1, { matched: true })], { revision: "d".repeat(40), committed_at: 2000 });
+    await submit(alice, id, [hex(2, 32)]);
+    expect((await link(8)).data.linked).toBe(1);
+    const rows = await env.DB.prepare("SELECT pr_number FROM submissions ORDER BY fid").all();
+    expect(rows.results).toEqual([{ pr_number: 7 }, { pr_number: 8 }]);
+  });
+});

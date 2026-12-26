@@ -143,6 +143,23 @@ function Feel() {
   );
 }
 
+/** Every email link on the site, the ones in rendered documents included, opens a choice that works without a mail app. */
+function EmailLinks() {
+  const [open, set] = useState<{ Box: typeof import("./contact").default; href: string }>();
+  useEffect(() => {
+    const press = (e: MouseEvent) => {
+      const link = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[href^="mailto:"]:not([data-direct])');
+      if (!link) return;
+      e.preventDefault();
+      const { href } = link;
+      import("./contact").then((m) => set({ Box: m.default, href }), () => location.assign(href));
+    };
+    document.addEventListener("click", press);
+    return () => document.removeEventListener("click", press);
+  }, []);
+  return open && <open.Box href={open.href} close={() => set(undefined)} />;
+}
+
 function NotFound() {
   useTitle("Not found");
   return <section className="page"><h1>Nothing at this address</h1><p><Link href="/projects">See the projects</Link></p></section>;
@@ -192,6 +209,7 @@ function App() {
         <div className="contact"><Mail /><CopyMail /><OnX /><a href={removal()}>Ask us to remove a game</a></div>
         <nav aria-label="Footer"><Link href="/legal">Legal and privacy</Link><Link href="/docs">Docs</Link>{me.data?.admin && <Link href="/admin">Admin</Link>}</nav>
       </footer>
+      <EmailLinks />
     </>
   );
 }

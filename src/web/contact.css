@@ -1,0 +1,7 @@
+/* The contact dialog. Loaded when someone presses an email link. */
+.write { width: min(32rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; overflow-y: auto; color: inherit; background: var(--card); border: 1px solid var(--edge); border-radius: var(--round); animation: arrive .25s var(--ease); }
+.write::backdrop { background: rgb(4 5 9 / .6); }
+.write > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; justify-items: start; padding: clamp(1.1rem, 4vw, 1.75rem); }
+.write .address { font-size: 1.125rem; font-weight: 500; user-select: all; overflow-wrap: anywhere; }
+.write .row { gap: .6rem; }
+.write pre { width: 100%; padding: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .875rem; background: var(--page); border: 1px solid var(--line); border-radius: 12px; }

@@ -1,0 +1,13 @@
+// Local role play only. The database id is a placeholder, so this cannot be deployed.
+{
+  "name": "ltd-local-demo",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "assets": { "directory": "../../dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/auth/*"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ltd-demo", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../../migrations" }
+  ],
+  // Fake values for a fake sign-in.
+  "vars": { "GITHUB_CLIENT_ID": "demo", "GITHUB_CLIENT_SECRET": "demo", "SESSION_KEY": "local-demo-only", "ADMIN_GITHUB_IDS": "1" }
+}

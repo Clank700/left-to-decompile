@@ -21,6 +21,7 @@ interface Owned {
   id: number;
   slug: string;
   status: string;
+  repo_id: number;
   repo_full_name: string;
   last_revision: string | null;
   stats_json: string | null;
@@ -28,7 +29,7 @@ interface Owned {
 
 async function owned(c: Context<Ctx>) {
   const p = await c.env.DB.prepare(
-    "SELECT id, slug, status, repo_full_name, last_revision, stats_json FROM projects WHERE slug = ? AND maintainer_id = ?",
+    "SELECT id, slug, status, repo_id, repo_full_name, last_revision, stats_json FROM projects WHERE slug = ? AND maintainer_id = ?",
   )
     .bind(c.req.param("slug"), c.get("user").id)
     .first<Owned>();
@@ -36,10 +37,13 @@ async function owned(c: Context<Ctx>) {
   return p;
 }
 
-async function adminRepo(c: Context<Ctx>, fullName: string) {
+/** Current administration of this exact repository, not just of its name. */
+async function adminRepo(c: Context<Ctx>, fullName: string, repoId?: number) {
   const token = await githubToken(c.env, getCookie(c, sessionCookie(c.req.url))!);
   const repo = await gh<Repo>(c.env, `/repos/${fullName}`, token);
   if (!repo.permissions?.admin) throw new ApiError(403, "not_repo_admin", "You must be an administrator of that repository.");
+  if (repoId !== undefined && repo.id !== repoId)
+    throw new ApiError(403, "not_repo_admin", "That name now belongs to a different repository.");
   if (repo.private) throw new ApiError(400, "private_repo", "Only public repositories are supported.");
   return repo;
 }
@@ -92,7 +96,7 @@ export const maintainRoutes = new Hono<Ctx>()
   .post("/projects/:slug/submit", async (c) => {
     const p = await owned(c);
     if (p.status !== "draft" && p.status !== "rejected") throw new ApiError(409, "not_submittable");
-    const repo = await adminRepo(c, p.repo_full_name);
+    const repo = await adminRepo(c, p.repo_full_name, p.repo_id);
     if (!p.last_revision) throw new ApiError(409, "not_synced", "Send a complete synchronisation report first.");
     await c.env.DB.prepare("UPDATE projects SET status = 'pending' WHERE id = ?").bind(p.id).run();
     await audit(c.env.DB, c.get("user").id, "project_submitted", p.slug);
@@ -115,7 +119,7 @@ export const maintainRoutes = new Hono<Ctx>()
     const p = await owned(c);
     const { label } = await body(c, syncTokenSchema);
     // Re-check admin rights before handing out a credential that can attest matches.
-    await adminRepo(c, p.repo_full_name);
+    await adminRepo(c, p.repo_full_name, p.repo_id);
     await audit(c.env.DB, c.get("user").id, "sync_token", p.slug);
     return c.json(await mintToken(c.env.DB, "sync", c.get("user").id, p.id, label, LIMITS.syncTokenDays));
   })
@@ -133,7 +137,7 @@ export const maintainRoutes = new Hono<Ctx>()
       `UPDATE tasks SET ${sql} WHERE project_id = ?1 AND fid IN (SELECT value FROM json_each(?2)) AND ${from}`,
     );
     const { meta } = await (req.action === "set_tier" ? stmt.bind(p.id, ids, req.tier ?? null) : stmt.bind(p.id, ids)).run();
-    await refreshStats(c.env.DB, p.id);
+    if (meta.changes) await refreshStats(c.env.DB, p.id);
     await audit(c.env.DB, c.get("user").id, `tasks_${req.action}`, `${p.slug} n=${meta.changes}`);
     return c.json({ changed: meta.changes });
   })
@@ -161,6 +165,7 @@ export const maintainRoutes = new Hono<Ctx>()
     if (decision === "reject") await rejectSubmission(c.env.DB, s.id);
     else {
       if (p.status !== "approved") throw new ApiError(409, "not_approved");
+      await adminRepo(c, p.repo_full_name, p.repo_id);
       await accept(c.env.DB, s.id, "maintainer", s.user_id === c.get("user").id);
       await refreshStats(c.env.DB, p.id);
     }

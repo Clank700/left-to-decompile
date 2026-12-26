@@ -83,6 +83,12 @@ export const meRoutes = new Hono<Ctx>()
       db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
       db.prepare("DELETE FROM tokens WHERE user_id = ?").bind(id),
       db.prepare("UPDATE claims SET expires_at = ?1 WHERE user_id = ?2 AND expires_at > ?1").bind(now(), id),
+      db.prepare("UPDATE projects SET status = 'suspended', review_note = 'Maintainer account deleted.' WHERE maintainer_id = ?").bind(id),
+      db.prepare(
+        `UPDATE tasks SET state = 'open' WHERE state = 'submitted' AND (project_id, fid) IN
+           (SELECT project_id, fid FROM submissions WHERE user_id = ? AND status IN ('reported','verified'))`,
+      ).bind(id),
+      db.prepare("UPDATE submissions SET status = 'rejected' WHERE user_id = ? AND status IN ('reported','verified')").bind(id),
       db.prepare("UPDATE users SET github_id = -id, login = 'deleted-' || id, avatar_url = NULL, public_profile = 0 WHERE id = ?").bind(id),
     ]);
     await audit(db, id, "account_deleted", String(id));

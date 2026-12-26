@@ -10,51 +10,79 @@ interface Candidate {
   claim_id: string;
   pr_number: number;
   status: "reported" | "verified";
+  base_revision: string | null;
+  match_revision: string | null;
   github_id: number;
   user_id: number;
   repo_full_name: string;
   repo_id: number;
   default_branch: string;
-  last_revision: string | null;
   maintainer_id: number;
+}
+
+/** Reject a PR link that could never earn credit. */
+export async function checkPull(env: Env, claim: { id: string; project_id: number }, githubId: number, number: number) {
+  const p = await env.DB.prepare("SELECT repo_full_name, repo_id, default_branch FROM projects WHERE id = ?")
+    .bind(claim.project_id)
+    .first<{ repo_full_name: string; repo_id: number; default_branch: string }>();
+  const pr = await gh<Pull>(env, `/repos/${p!.repo_full_name}/pulls/${number}`);
+  const wrong =
+    pr.base.repo.id !== p!.repo_id || pr.base.ref !== p!.default_branch
+      ? "it does not target the project's default branch"
+      : pr.user?.id !== githubId
+        ? "it was not opened by your GitHub account"
+        : !pr.body?.includes(claimMarker(claim.id))
+          ? `its body lacks the line "${claimMarker(claim.id)}"`
+          : null;
+  if (wrong) throw new ApiError(400, "unusable_pr", `That pull request cannot be linked: ${wrong}.`);
 }
 
 /**
  * Turn verified submissions into accepted credit using upstream evidence:
- *   1. an authenticated report matched the function on the default branch, and
- *   2. the linked PR merged there, was opened by this contributor, names the
- *      claim, and its merge commit is contained in the reported revision.
- * Bounded so one call stays inside the free plan's subrequest limit.
+ *   1. authenticated reports show the function flip from unmatched (base_revision)
+ *      to matched (match_revision) on the default branch, and
+ *   2. the linked PR, opened by this contributor and naming the claim, merged
+ *      inside that window.
+ * Anything else is left for the maintainer to attest. Bounded so one call stays
+ * inside the free plan's subrequest limit.
  */
 export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
-  const { results } = await env.DB.prepare(
-    `SELECT s.id, s.claim_id, s.pr_number, s.status, u.github_id, s.user_id, p.repo_full_name, p.repo_id,
-            p.default_branch, p.last_revision, p.maintainer_id
-     FROM submissions s JOIN users u ON u.id = s.user_id JOIN projects p ON p.id = s.project_id
-     WHERE s.status IN ('reported','verified') AND s.pr_number IS NOT NULL AND p.status = 'approved'
-       AND (?1 IS NULL OR s.project_id = ?1)
-     ORDER BY s.updated_at LIMIT 25`,
-  )
-    .bind(projectId ?? null)
-    .all<Candidate>();
+  const select = `SELECT s.id, s.claim_id, s.pr_number, s.status, s.base_revision, s.match_revision, u.github_id, s.user_id,
+      p.repo_full_name, p.repo_id, p.default_branch, p.maintainer_id
+    FROM submissions s JOIN users u ON u.id = s.user_id JOIN projects p ON p.id = s.project_id
+    WHERE s.status IN ('reported','verified') AND s.pr_number IS NOT NULL AND p.status = 'approved'`;
+  // Failed checks move to the back of the queue, so each row is retried in turn.
+  const query = projectId === undefined
+    ? env.DB.prepare(`${select} ORDER BY s.updated_at LIMIT 25`)
+    : env.DB.prepare(`${select} AND s.project_id = ? ORDER BY s.updated_at LIMIT 25`).bind(projectId);
+  const { results } = await query.all<Candidate>();
 
   const pulls = new Map<string, Pull | null>();
-  const contained = new Map<string, boolean>();
+  const compares = new Map<string, string>();
   let accepted = 0;
+
+  const lookup = async <T>(path: string) => {
+    try {
+      return await gh<T>(env, path);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      return null;
+    }
+  };
+  /** How `head` relates to `base`: ahead, behind, identical or diverged. */
+  const compare = async (repo: string, base: string, head: string) => {
+    const path = `/repos/${repo}/compare/${base}...${head}`;
+    if (!compares.has(path)) compares.set(path, (await lookup<{ status: string }>(path))?.status ?? "unknown");
+    return compares.get(path)!;
+  };
 
   for (const c of results) {
     const key = `${c.repo_full_name}#${c.pr_number}`;
     if (!pulls.has(key)) {
       if (pulls.size >= maxPulls) continue;
-      try {
-        pulls.set(key, await gh<Pull>(env, `/repos/${c.repo_full_name}/pulls/${c.pr_number}`));
-      } catch (e) {
-        if (!(e instanceof ApiError)) throw e;
-        pulls.set(key, null);
-      }
+      pulls.set(key, await lookup<Pull>(`/repos/${c.repo_full_name}/pulls/${c.pr_number}`));
     }
     const pr = pulls.get(key);
-    // Touch the row so the queue rotates instead of rechecking the same PRs forever.
     await env.DB.prepare("UPDATE submissions SET updated_at = ? WHERE id = ?").bind(now(), c.id).run();
     if (!pr) continue;
 
@@ -62,21 +90,14 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
       await rejectSubmission(env.DB, c.id);
       continue;
     }
-    if (c.status !== "verified" || !pr.merged || !pr.merge_commit_sha || !c.last_revision) continue;
+    if (c.status !== "verified" || !pr.merged || !pr.merge_commit_sha || !c.base_revision || !c.match_revision) continue;
     if (pr.base.repo.id !== c.repo_id || pr.base.ref !== c.default_branch) continue;
     if (pr.user?.id !== c.github_id || !pr.body?.includes(claimMarker(c.claim_id))) continue;
 
-    const range = `${pr.merge_commit_sha}...${c.last_revision}`;
-    if (!contained.has(range)) {
-      try {
-        const cmp = await gh<{ status: string }>(env, `/repos/${c.repo_full_name}/compare/${range}`);
-        contained.set(range, cmp.status === "ahead" || cmp.status === "identical");
-      } catch (e) {
-        if (!(e instanceof ApiError)) throw e;
-        contained.set(range, false);
-      }
-    }
-    if (!contained.get(range)) continue;
+    const inMatch = await compare(c.repo_full_name, pr.merge_commit_sha, c.match_revision);
+    if (inMatch !== "ahead" && inMatch !== "identical") continue;
+    // The merge must be newer than the last revision that still showed it unmatched.
+    if ((await compare(c.repo_full_name, c.base_revision, pr.merge_commit_sha)) !== "ahead") continue;
     await accept(env.DB, c.id, "pr", c.user_id === c.maintainer_id);
     accepted++;
   }

@@ -28,7 +28,9 @@ export const LIMITS = {
   unlinkedSubmissionSeconds: 48 * 60 * 60,
   linkedSubmissionSeconds: 45 * 24 * 60 * 60,
   agentTokenDays: 7,
-  syncTokenDays: 90,
+  syncTokenDays: 30,
+  /** Charged per report request on top of its functions, so empty requests are not free. */
+  syncRequestCost: 50,
   syncFunctionsPerDayApproved: 25_000,
   syncFunctionsPerDayDraft: 5_000,
   projectsPerMaintainer: 3,

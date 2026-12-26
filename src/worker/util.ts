@@ -52,11 +52,24 @@ export const randomToken = (bytes = 32) => b64url(crypto.getRandomValues(new Uin
 
 const MAX_BODY = 128 * 1024;
 
+/** Stop reading as soon as the limit is passed, rather than buffering first. */
+async function boundedText(req: Request) {
+  const tooLarge = () => new ApiError(413, "body_too_large");
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) throw tooLarge();
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  for await (const chunk of req.body ?? []) {
+    if ((size += chunk.byteLength) > MAX_BODY) throw tooLarge();
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
 export async function body<S extends z.ZodType>(c: Context, schema: S): Promise<z.output<S>> {
   if (!c.req.header("content-type")?.startsWith("application/json"))
     throw new ApiError(400, "bad_content_type", "Send application/json");
-  const text = await c.req.text();
-  if (text.length > MAX_BODY) throw new ApiError(413, "body_too_large");
+  const text = await boundedText(c.req.raw);
   let json: unknown;
   try {
     json = JSON.parse(text);

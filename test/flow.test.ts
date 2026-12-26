@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyActionsToken } from "../src/worker/github";
 import { clearMemo } from "../src/worker/routes/public";
 import { expireSubmissions } from "../src/worker/submit";
+import { applyReport } from "../src/worker/sync";
 import { b64url } from "../src/worker/util";
 import { claimMarker, reconcile } from "../src/worker/verify";
 import { call, env, fn, hex, project, report, reset, user, type TestUser } from "./helpers";
@@ -187,6 +188,7 @@ describe("verification and attribution", () => {
     await sync(many(1));
     const c = await claim(maintainer);
     await submit(maintainer, c.data.claim_id, [hex(1, 32)]);
+    vi.stubGlobal("fetch", async () => Response.json({ id: 99, private: false, permissions: { admin: true } }));
     const list = await call(`/api/maintain/projects/${p.slug}/submissions`, { cookie: maintainer.cookie });
     await call(`/api/maintain/projects/${p.slug}/submissions/${list.data.submissions[0].id}`, { cookie: maintainer.cookie, body: { decision: "accept" } });
     expect(await credit()).toBe(1);
@@ -247,5 +249,94 @@ describe("GitHub Actions identity", () => {
       await expect(verifyActionsToken(await make({ ...good, ...bad }), "https://ltd.test", keys)).rejects.toThrow();
     const [h, , s] = (await make(good)).split(".");
     await expect(verifyActionsToken(`${h}.${enc({ ...good, repository_id: "1" })}.${s}`, "https://ltd.test", keys)).rejects.toThrow();
+  });
+});
+
+describe("review regressions", () => {
+  const link = (u: TestUser, claimId: string) => call("/api/agent/pr", { token: u.agent, body: { claim_id: claimId, pr_number: 7 } });
+  async function reported(u = alice) {
+    await sync(many(1));
+    const c = await claim(u);
+    await submit(u, c.data.claim_id, [hex(1, 32)]);
+    return c.data.claim_id as string;
+  }
+  const matched = (rev: string, at: number) => sync([fn(1, { matched: true })], { revision: rev.repeat(40), committed_at: at });
+
+  it("gives no credit when the merge predates the last unmatched revision", async () => {
+    const id = await reported();
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(url.includes(`/compare/${"a".repeat(40)}...`) ? { status: "behind" } : url.includes("/compare/") ? { status: "ahead" } : pull(id)));
+    await link(alice, id);
+    await matched("d", 2000);
+    expect(await credit()).toBe(0);
+  });
+
+  it("refuses to link a pull request that could never qualify", async () => {
+    const id = await reported();
+    github(pull(id, { user: { id: 12345 } }));
+    expect((await link(alice, id)).status).toBe(400);
+    expect(await env.DB.prepare("SELECT pr_number FROM submissions").first("pr_number")).toBeNull();
+  });
+
+  it("keeps a project-scoped token inside its project", async () => {
+    await sync(many(2));
+    const c = await claim(alice, { count: 1 });
+    await env.DB.prepare("UPDATE tokens SET project_id = 12345 WHERE user_id = ? AND kind = 'agent'").bind(alice.id).run();
+    expect((await submit(alice, c.data.claim_id, [c.data.tasks[0].id])).status).toBe(404);
+    const beat = await call("/api/agent/heartbeat", { token: alice.agent, body: { claim_ids: [c.data.claim_id] } });
+    expect(beat.data.live).toEqual([]);
+    const released = await call("/api/agent/release", { token: alice.agent, body: { claim_ids: [c.data.claim_id] } });
+    expect(released.data.released).toBe(0);
+    expect((await call("/api/agent/status", { token: alice.agent })).data.active).toEqual([]);
+  });
+
+  it("ignores chunks of an older revision that arrive late", async () => {
+    await sync(many(1), { committed_at: 1000 });
+    const stale = { id: p.id, target: "v1", sync_committed_at: null, last_revision: null };
+    await sync(many(1), { revision: "b".repeat(40), committed_at: 3000 });
+    // A request that read the project before the newer report landed.
+    await expect(applyReport(env.DB, stale, report([fn(1, { matched: true })], { committed_at: 2000 }) as never, "maintainer")).rejects.toThrow();
+    expect(await state(hex(1, 32))).toBe("open");
+    expect(await env.DB.prepare("SELECT last_revision FROM projects").first("last_revision")).toBe("b".repeat(40));
+  });
+
+  it("lets a regressed function be repaired, by someone else", async () => {
+    const id = await reported();
+    github(pull(id));
+    await link(alice, id);
+    await matched("d", 2000);
+    expect(await credit()).toBe(1);
+    await sync(many(1), { revision: "e".repeat(40), committed_at: 3000 });
+    expect((await claim(alice)).data.claim_id).toBeNull();
+    const repair = await claim(bob);
+    expect((await submit(bob, repair.data.claim_id, [hex(1, 32)])).data.results[0].status).toBe("recorded");
+    expect(await credit()).toBe(1);
+  });
+
+  it("keeps tiers whole after a single failure", async () => {
+    await sync(many(1));
+    const c = await claim(alice);
+    await call("/api/agent/submit", { token: alice.agent, body: { claim_id: c.data.claim_id, results: [{ id: hex(1, 32), outcome: "failed", reason: "too_hard" }] } });
+    expect(await env.DB.prepare("SELECT tier, typeof(tier) AS t FROM tasks").first()).toEqual({ tier: 1, t: "integer" });
+  });
+
+  it("lapses verified reports nobody accepts", async () => {
+    await reported();
+    await matched("d", 2000);
+    await env.DB.prepare("UPDATE submissions SET created_at = 1").run();
+    await expireSubmissions(env.DB);
+    expect(await env.DB.prepare("SELECT status FROM submissions").first("status")).toBe("expired");
+    expect(await state(hex(1, 32))).toBe("matched");
+  });
+
+  it("counts empty claims against the daily limit, without leaving a live lease", async () => {
+    expect((await claim(alice)).data.claim_id).toBeNull();
+    const rows = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(expires_at > created_at) AS live FROM claims").first();
+    expect(rows).toEqual({ n: 1, live: 0 });
+  });
+
+  it("rejects oversized bodies", async () => {
+    const res = await call("/api/agent/claim", { token: alice.agent, body: { project: "x".repeat(200_000) } });
+    expect(res.status).toBe(413);
   });
 });

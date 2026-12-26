@@ -4,7 +4,8 @@ import { ApiError, now } from "./util";
 export interface SyncProject {
   id: number;
   target: string;
-  last_committed_at: number | null;
+  sync_committed_at: number | null;
+  last_revision: string | null;
 }
 
 /**
@@ -13,8 +14,8 @@ export interface SyncProject {
  */
 export async function applyReport(db: D1Database, project: SyncProject, report: Report, trust: "ci" | "maintainer") {
   if (report.target !== project.target) throw new ApiError(400, "wrong_target", `Project target is ${project.target}`);
-  if (project.last_committed_at !== null && report.committed_at < project.last_committed_at)
-    throw new ApiError(409, "stale_report", "A newer revision has already been synchronised.");
+  const stale = () => new ApiError(409, "stale_report", "A newer revision has already been synchronised.");
+  if (project.sync_committed_at !== null && report.committed_at < project.sync_committed_at) throw stale();
 
   const ids = new Set<string>();
   for (const f of report.functions) {
@@ -27,37 +28,56 @@ export async function applyReport(db: D1Database, project: SyncProject, report: 
   const fns = JSON.stringify(report.functions.map((f) => ({ ...f, tier: tierForSize(f.size), matched: f.matched ? 1 : 0 })));
   const removed = JSON.stringify(report.remove);
 
-  await db.batch([
+  // Every write below is conditional on this report still being the newest one.
+  const current = (rev: string) => `EXISTS (SELECT 1 FROM projects WHERE id = ?1 AND sync_revision = ${rev})`;
+  const [mark] = await db.batch([
+    db
+      .prepare(
+        `UPDATE projects SET sync_revision = ?2, sync_committed_at = ?3
+         WHERE id = ?1 AND (sync_committed_at IS NULL OR sync_committed_at <= ?3)`,
+      )
+      .bind(project.id, report.revision, report.committed_at),
+    // Accepted credit stays in history, but a regressed function can be repaired.
+    db
+      .prepare(
+        `UPDATE submissions SET superseded = 1, updated_at = ?3
+         WHERE project_id = ?1 AND status = 'accepted' AND superseded = 0 AND ${current("?4")} AND EXISTS
+           (SELECT 1 FROM json_each(?2) j WHERE j.value->>'id' = submissions.fid AND j.value->>'matched' = 0
+              AND j.value->>'fingerprint' = submissions.fingerprint)
+           AND EXISTS (SELECT 1 FROM tasks k WHERE k.project_id = ?1 AND k.fid = submissions.fid AND k.state = 'matched')`,
+      )
+      .bind(project.id, fns, t, report.revision),
     // Submissions whose target changed, vanished or regressed are no longer evidence.
     db
       .prepare(
         `UPDATE submissions SET status = 'rejected', updated_at = ?3
-         WHERE project_id = ?1 AND status IN ('reported','verified') AND EXISTS
+         WHERE project_id = ?1 AND status IN ('reported','verified') AND ${current("?4")} AND EXISTS
            (SELECT 1 FROM json_each(?2) j WHERE j.value->>'id' = submissions.fid
               AND (j.value->>'fingerprint' != submissions.fingerprint
                    OR (submissions.status = 'verified' AND j.value->>'matched' = 0)))`,
       )
-      .bind(project.id, fns, t),
+      .bind(project.id, fns, t, report.revision),
     db
       .prepare(
         `UPDATE submissions SET status = 'rejected', updated_at = ?3
-         WHERE project_id = ?1 AND status IN ('reported','verified') AND fid IN (SELECT value FROM json_each(?2))`,
+         WHERE project_id = ?1 AND status IN ('reported','verified') AND ${current("?4")}
+           AND fid IN (SELECT value FROM json_each(?2))`,
       )
-      .bind(project.id, removed, t),
+      .bind(project.id, removed, t, report.revision),
     db
       .prepare(
-        `UPDATE submissions SET status = 'verified', verification = ?3, match_revision = ?4, updated_at = ?5
-         WHERE project_id = ?1 AND status = 'reported' AND EXISTS
+        `UPDATE submissions SET status = 'verified', verification = ?3, match_revision = ?4, base_revision = ?6, updated_at = ?5
+         WHERE project_id = ?1 AND status = 'reported' AND ${current("?4")} AND EXISTS
            (SELECT 1 FROM json_each(?2) j WHERE j.value->>'id' = submissions.fid
               AND j.value->>'fingerprint' = submissions.fingerprint AND j.value->>'matched' = 1)`,
       )
-      .bind(project.id, fns, trust, report.revision, t),
+      .bind(project.id, fns, trust, report.revision, t, project.last_revision),
     db
       .prepare(
         `INSERT INTO tasks (project_id, fid, unit, size, base_tier, tier, tier_version, fingerprint, state)
          SELECT ?1, j.value->>'id', j.value->>'unit', j.value->>'size', j.value->>'tier', j.value->>'tier', ?3,
                 j.value->>'fingerprint', CASE WHEN j.value->>'matched' = 1 THEN 'matched' ELSE 'open' END
-         FROM json_each(?2) j WHERE true
+         FROM json_each(?2) j WHERE ${current("?4")}
          ON CONFLICT (project_id, fid) DO UPDATE SET
            unit = excluded.unit,
            size = excluded.size,
@@ -77,23 +97,26 @@ export async function applyReport(db: D1Database, project: SyncProject, report: 
             OR (excluded.state = 'matched' AND tasks.state != 'matched')
             OR (excluded.state = 'open' AND tasks.state IN ('matched','removed'))`,
       )
-      .bind(project.id, fns, TIER_VERSION),
+      .bind(project.id, fns, TIER_VERSION, report.revision),
     db
       .prepare(
         `UPDATE tasks SET state = 'removed', claim_id = NULL
-         WHERE project_id = ?1 AND state != 'removed' AND fid IN (SELECT value FROM json_each(?2))`,
+         WHERE project_id = ?1 AND state != 'removed' AND ${current("?3")} AND fid IN (SELECT value FROM json_each(?2))`,
       )
-      .bind(project.id, removed),
+      .bind(project.id, removed, report.revision),
   ]);
+  if (!mark!.meta.changes) throw stale();
 
   if (report.final) await finishSync(db, project.id, report);
 }
 
 async function finishSync(db: D1Database, projectId: number, report: Report) {
   const t = now();
-  await db.prepare("UPDATE projects SET last_revision = ?, last_committed_at = ?, last_sync_at = ? WHERE id = ?")
-    .bind(report.revision, report.committed_at, t, projectId)
+  const { meta } = await db
+    .prepare("UPDATE projects SET last_revision = ?1, last_sync_at = ?2 WHERE id = ?3 AND sync_revision = ?1")
+    .bind(report.revision, t, projectId)
     .run();
+  if (!meta.changes) return;
   await refreshStats(db, projectId);
   await db
     .prepare(

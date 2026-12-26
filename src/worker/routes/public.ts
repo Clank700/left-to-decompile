@@ -13,22 +13,26 @@ const RECOMMENDATIONS = [
 ];
 
 // The Cache API is inert on workers.dev, so memoise per isolate to protect D1 reads.
-const memo = new Map<string, { until: number; value: unknown }>();
+const memo = new Map<string, { until: number; value: Promise<unknown> }>();
 
 export function clearMemo() {
   memo.clear();
 }
 
 async function cached<T>(c: Context<Ctx>, seconds: number, load: () => Promise<T>) {
-  const key = c.req.url;
+  // Ignore unrelated query parameters so they cannot bypass the memo.
+  const key = `${c.req.path}?${c.req.query("project") ?? ""}`;
   let hit = memo.get(key);
   if (!hit || hit.until < Date.now()) {
     if (memo.size > 500) memo.clear();
-    hit = { until: Date.now() + seconds * 1000, value: await load() };
+    // Storing the promise lets concurrent misses share one query.
+    const value = load();
+    hit = { until: Date.now() + seconds * 1000, value };
     memo.set(key, hit);
+    value.catch(() => memo.delete(key));
   }
   c.header("Cache-Control", `public, max-age=${seconds}`);
-  return c.json(hit.value as object);
+  return c.json((await hit.value) as object);
 }
 
 interface ProjectRow {

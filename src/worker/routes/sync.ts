@@ -12,13 +12,14 @@ interface Project {
   repo_id: number;
   default_branch: string;
   status: string;
-  last_committed_at: number | null;
+  sync_committed_at: number | null;
+  last_revision: string | null;
 }
 
 /** Either a maintainer's sync token or a GitHub Actions identity of the registered repository. */
 async function authorise(c: Context<Ctx>) {
   const p = await c.env.DB.prepare(
-    "SELECT id, target, repo_id, default_branch, status, last_committed_at FROM projects WHERE slug = ?",
+    "SELECT id, target, repo_id, default_branch, status, sync_committed_at, last_revision FROM projects WHERE slug = ?",
   )
     .bind(c.req.param("slug"))
     .first<Project>();
@@ -79,7 +80,7 @@ export const syncRoutes = new Hono<Ctx>()
     const report = await body(c, reportSchema);
     if (claims && claims.sha !== report.revision)
       throw new ApiError(400, "wrong_revision", "Report revision differs from the workflow commit.");
-    await spendQuota(c.env.DB, project, report.functions.length + report.remove.length);
+    await spendQuota(c.env.DB, project, LIMITS.syncRequestCost + report.functions.length + report.remove.length);
     await applyReport(c.env.DB, project, report, claims ? "ci" : "maintainer");
     if (report.final && project.status === "approved") await reconcile(c.env, project.id);
     return c.json({ ok: true, applied: report.functions.length, removed: report.remove.length });

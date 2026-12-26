@@ -28,21 +28,16 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
   const t = now();
   const id = crypto.randomUUID();
 
-  const recent = await db
-    .prepare("SELECT COUNT(*) AS n FROM claims WHERE user_id = ? AND created_at > ?")
-    .bind(req.userId, t - 86400)
-    .first<number>("n");
-  if ((recent ?? 0) >= LIMITS.userClaimsPerDay)
-    throw new ApiError(429, "daily_claim_limit", "Daily claim limit reached; try again tomorrow.");
-
   const expires = t + LIMITS.leaseSeconds;
   const results = await db.batch<ClaimedTask>([
     db
       .prepare(
         `INSERT INTO claims (id, user_id, project_id, model, effort, created_at, expires_at, hard_expires_at)
-         VALUES (?,?,?,?,?,?,?,?)`,
+         SELECT ?1,?2,?3,?4,?5,?6,?7,?8
+         WHERE (SELECT COUNT(*) FROM claims WHERE user_id = ?2 AND created_at > ?6 - 86400) < ?9`,
       )
-      .bind(id, req.userId, req.projectId, req.model ?? null, req.effort ?? null, t, expires, t + LIMITS.leaseMaxSeconds),
+      .bind(id, req.userId, req.projectId, req.model ?? null, req.effort ?? null, t, expires, t + LIMITS.leaseMaxSeconds,
+        LIMITS.userClaimsPerDay),
     db
       .prepare(
         `UPDATE tasks SET claim_id = ?1
@@ -55,11 +50,14 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
              AND ((SELECT p.lock_unit FROM projects p WHERE p.id = ?2) = 0 OR NOT EXISTS
                    (SELECT 1 FROM claims x JOIN tasks o ON o.claim_id = x.id
                     WHERE x.project_id = ?2 AND x.expires_at > ?5 AND o.unit = c.unit))
+             -- Never re-offer a version this contributor already failed or reported.
              AND NOT EXISTS (SELECT 1 FROM attempts a
-                    WHERE a.project_id = ?2 AND a.fid = c.fid AND a.user_id = ?6 AND a.outcome = 'failed')
+                    WHERE a.project_id = ?2 AND a.fid = c.fid AND a.user_id = ?6
+                      AND a.fingerprint = c.fingerprint AND a.outcome != 'released')
+             -- Written to match the submissions_live partial index exactly.
              AND NOT EXISTS (SELECT 1 FROM submissions s
                     WHERE s.project_id = ?2 AND s.fid = c.fid AND s.fingerprint = c.fingerprint
-                      AND s.status = 'accepted')
+                      AND s.status IN ('reported','verified','accepted') AND s.superseded = 0)
            ORDER BY c.tier, c.size, c.fid
            LIMIT MAX(0, MIN(
              ?7,
@@ -71,7 +69,7 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
                - (SELECT COUNT(*) FROM claims x JOIN tasks o ON o.claim_id = x.id
                   WHERE x.project_id = ?2 AND x.expires_at > ?5)
            ))
-         )
+         ) AND EXISTS (SELECT 1 FROM claims WHERE id = ?1)
          RETURNING fid AS id, unit, size, tier`,
       )
       .bind(
@@ -89,32 +87,45 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
       ),
   ]);
 
+  if (!results[0]!.meta.changes)
+    throw new ApiError(429, "daily_claim_limit", "Daily claim limit reached; try again tomorrow.");
   const tasks = results[1]!.results;
   if (tasks.length === 0) {
-    await db.prepare("DELETE FROM claims WHERE id = ?").bind(id).run();
+    // The row stays, already expired, so empty requests still count against the daily limit.
+    await db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(t, id).run();
     return null;
   }
   return { claim_id: id, expires_at: expires, lease_seconds: LIMITS.leaseSeconds, tasks };
 }
 
-/** Extend live leases. A lapsed lease is never revived: its tasks may be taken. */
-export async function heartbeat(db: D1Database, userId: number, claimIds: string[]) {
+/**
+ * Extend live leases. A lapsed lease is never revived: its tasks may be taken.
+ * Beats within five minutes of the last one write nothing.
+ */
+export async function heartbeat(db: D1Database, userId: number, claimIds: string[], scope: number | null) {
   const t = now();
-  const { results } = await db
-    .prepare(
-      `UPDATE claims SET expires_at = MIN(?1 + ?2, hard_expires_at), heartbeat_at = ?1
-       WHERE user_id = ?3 AND expires_at > ?1 AND id IN (SELECT value FROM json_each(?4))
-       RETURNING id, expires_at`,
-    )
-    .bind(t, LIMITS.leaseSeconds, userId, JSON.stringify(claimIds))
-    .all<{ id: string; expires_at: number }>();
-  return results;
+  const ids = JSON.stringify(claimIds);
+  const mine = `user_id = ?1 AND expires_at > ?2 AND id IN (SELECT value FROM json_each(?3))
+                AND (?4 IS NULL OR project_id = ?4)`;
+  const [, live] = await db.batch<{ id: string; expires_at: number }>([
+    db
+      .prepare(
+        `UPDATE claims SET expires_at = MIN(?2 + ?5, hard_expires_at), heartbeat_at = ?2
+         WHERE ${mine} AND (heartbeat_at IS NULL OR heartbeat_at <= ?2 - 300)`,
+      )
+      .bind(userId, t, ids, scope, LIMITS.leaseSeconds),
+    db.prepare(`SELECT id, expires_at FROM claims WHERE ${mine}`).bind(userId, t, ids, scope),
+  ]);
+  return live!.results;
 }
 
-export async function release(db: D1Database, userId: number, claimIds: string[]) {
+export async function release(db: D1Database, userId: number, claimIds: string[], scope: number | null) {
   const { meta } = await db
-    .prepare("UPDATE claims SET expires_at = ?1 WHERE user_id = ?2 AND expires_at > ?1 AND id IN (SELECT value FROM json_each(?3))")
-    .bind(now(), userId, JSON.stringify(claimIds))
+    .prepare(
+      `UPDATE claims SET expires_at = ?1 WHERE user_id = ?2 AND expires_at > ?1
+         AND id IN (SELECT value FROM json_each(?3)) AND (?4 IS NULL OR project_id = ?4)`,
+    )
+    .bind(now(), userId, JSON.stringify(claimIds), scope)
     .run();
   return meta.changes;
 }

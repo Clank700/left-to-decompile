@@ -54,7 +54,8 @@ CREATE TABLE projects (
   max_active_tasks INTEGER NOT NULL DEFAULT 50,
   instructions_revision TEXT,
   last_revision TEXT,
-  last_committed_at INTEGER,
+  sync_revision TEXT,               -- newest report seen; older chunks are ignored
+  sync_committed_at INTEGER,
   last_sync_at INTEGER,
   stats_json TEXT,
   quota_day TEXT,                   -- daily cap on synced functions
@@ -110,7 +111,9 @@ CREATE TABLE submissions (
   verification TEXT NOT NULL DEFAULT 'none' CHECK (verification IN ('none','maintainer','ci')),
   accepted_via TEXT CHECK (accepted_via IN ('pr','maintainer')),
   self_accepted INTEGER NOT NULL DEFAULT 0,
-  match_revision TEXT,
+  base_revision TEXT,               -- last synced revision where it was still unmatched
+  match_revision TEXT,              -- first revision reported as matched
+  superseded INTEGER NOT NULL DEFAULT 0, -- accepted credit whose function later regressed
   model TEXT,
   effort TEXT,
   duration_s INTEGER,
@@ -122,7 +125,8 @@ CREATE TABLE submissions (
 );
 -- One live submission per version of a function: the duplicate-attribution guard.
 CREATE UNIQUE INDEX submissions_live ON submissions (project_id, fid, fingerprint)
-  WHERE status IN ('reported','verified','accepted');
+  WHERE status IN ('reported','verified','accepted') AND superseded = 0;
+CREATE INDEX submissions_open ON submissions (updated_at) WHERE status IN ('reported','verified');
 CREATE INDEX submissions_status ON submissions (project_id, status);
 CREATE INDEX submissions_user ON submissions (user_id, status);
 
@@ -132,6 +136,7 @@ CREATE TABLE attempts (
   project_id INTEGER NOT NULL,
   fid TEXT NOT NULL,
   user_id INTEGER NOT NULL,
+  fingerprint TEXT NOT NULL,
   outcome TEXT NOT NULL CHECK (outcome IN ('matched','failed','released')),
   reason TEXT,
   tier INTEGER NOT NULL,

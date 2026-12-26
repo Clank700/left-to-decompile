@@ -126,11 +126,13 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
       if (!still && (busy || (live && t - touched < 8000))) frame = requestAnimationFrame(tick);
     };
     const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
+    /** Any sign of life ends the rest. Without it a rested field ignores even a press. */
+    const rouse = () => { touched = 0; wake(); };
     const theme = () => {
       const css = getComputedStyle(canvas);
       for (const k of ["matched", "ltd", "left", "bright"]) colours[k] = css.getPropertyValue(`--field-${k}`).trim();
       last = 0;
-      wake();
+      rouse();
     };
 
     const resize = new ResizeObserver(() => {
@@ -140,7 +142,7 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
       // Sizing a canvas empties it. Off screen, draw the finished field so it is never blank.
       else if (born || !near) paint(0, true);
     });
-    const seen = new IntersectionObserver(([e]) => { visible = e!.isIntersecting; if (visible) wake(); });
+    const seen = new IntersectionObserver(([e]) => { visible = e!.isIntersecting; if (visible) rouse(); });
     const themed = new MutationObserver(theme);
     const move = (e: PointerEvent) => {
       const box = canvas.getBoundingClientRect();
@@ -161,7 +163,10 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
     resize.observe(canvas);
     seen.observe(canvas);
     themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const signs = ["pointermove", "pointerdown", "keydown", "scroll", "focus"] as const;
     if (live && !still) {
+      signs.forEach((s) => addEventListener(s, rouse, { passive: true }));
+      document.addEventListener("visibilitychange", rouse);
       canvas.addEventListener("pointermove", move);
       canvas.addEventListener("pointerdown", down);
       canvas.addEventListener("pointerleave", leave);
@@ -173,6 +178,8 @@ export function Field({ total, matched, ltd = 0, pitch = 10, exact = false, rise
       resize.disconnect();
       seen.disconnect();
       themed.disconnect();
+      signs.forEach((s) => removeEventListener(s, rouse));
+      document.removeEventListener("visibilitychange", rouse);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointerleave", leave);

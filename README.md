@@ -79,7 +79,7 @@ pause, forged-evidence rejection, quotas.
 
 **Known limits.** Public repositories only. An anonymous flood can exhaust the daily
 request quota. Deleting and re-creating an account resets daily limits. A maintainer
-can attest false matches in their own project (recorded, excluded from rankings).
+can attest false matches in their own project (recorded as maintainer-attested; it counts like other credit).
 Import capacity (about 25,000 functions per project per day) is estimated, not measured.
 
 **Launch blockers.** Lawyer review ([open questions](docs/legal/open-questions.md)), above all of

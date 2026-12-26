@@ -84,6 +84,8 @@ it("refreshes a contributor's run from its new rows only", async () => {
   const post = (path: string, token: string, body: unknown) =>
     app.request(`${ORIGIN}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) }, env);
   await post(`/api/sync/${p.slug}/report`, p.sync, report(Array.from({ length: 50 }, (_, i) => fn(i + 1000, { size: 20 }))));
+  // A large game: 500 results already waiting stay within one account's share of it.
+  await env.DB.prepare(`UPDATE projects SET stats_json = json_set(stats_json, '$.total', 4000)`).run();
   for (let i = 0; i < 2; i++) await post("/api/agent/claim", who.agent, { count: 10 });
   const meter = metered(env.DB);
   const get = async (query: string) => {

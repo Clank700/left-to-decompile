@@ -34,6 +34,7 @@ export interface Repo {
 
 export interface Pull {
   merged: boolean;
+  updated_at?: string;
   state: "open" | "closed";
   body: string | null;
   commits?: number;

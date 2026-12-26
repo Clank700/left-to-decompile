@@ -108,7 +108,7 @@ describe("synchronisation", () => {
   });
 
   it("enforces the daily quota", async () => {
-    await env.DB.prepare("UPDATE projects SET quota_day = ?, quota_used = 25000").bind(new Date().toISOString().slice(0, 10)).run();
+    await env.DB.prepare("UPDATE projects SET quota_day = ?, quota_used = 40000").bind(new Date().toISOString().slice(0, 10)).run();
     expect((await sync(many(1))).status).toBe(429);
   });
 });
@@ -141,17 +141,34 @@ describe("verification and attribution", () => {
   });
 
   it("credits a whole large pull request at once", async () => {
-    await sync(many(60));
+    await sync(many(200));
     const ids: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const c = await claim(alice, { count: 10 });
       await submit(alice, c.data.claim_id, c.data.tasks.map((t: any) => t.id));
       ids.push(c.data.claim_id);
     }
     github(pull("", { body: ids.map(claimMarker).join("\n") }));
     for (const id of ids) await link(id);
-    await sync(many(60).map((f) => ({ ...f, matched: true })), { revision: "d".repeat(40), committed_at: 2000 });
-    expect(await credit()).toBe(60);
+    await sync(many(200).map((f) => ({ ...f, matched: true })), { revision: "d".repeat(40), committed_at: 2000 });
+    expect(await credit()).toBe(50);
+  });
+
+  it("stops one account holding a project with pull requests nobody merges", async () => {
+    await sync(many(100));
+    github(pull("", { merged: false, state: "open" }));
+    for (let i = 0; i < 5; i++) {
+      const c = await claim(alice, { count: 10 });
+      await submit(alice, c.data.claim_id, c.data.tasks.map((t: any) => t.id));
+      github(pull(c.data.claim_id, { merged: false, state: "open" }));
+      await link(c.data.claim_id);
+    }
+    expect((await claim(alice, { count: 10 })).data.claim_id).toBeNull();
+    expect((await claim(bob)).data.claim_id).not.toBeNull();
+    // An abandoned pull request lets go.
+    github(pull("", { merged: false, state: "open", updated_at: "2000-01-01T00:00:00Z" }));
+    await reconcile(env);
+    expect(await state(hex(1, 32))).toBe("open");
   });
 
   it("credits once when the report and merged PR agree", async () => {
@@ -485,6 +502,7 @@ describe("a contributor's own run", () => {
 
   it("caps only reports without a pull request", async () => {
     await sync(many(3));
+    await env.DB.prepare(`UPDATE projects SET stats_json = json_set(stats_json, '$.total', 1000)`).run();
     const row = env.DB.prepare(`INSERT INTO submissions (project_id, fid, fingerprint, user_id, claim_id, size, tier, tier_version, status, created_at, updated_at)
       VALUES (?, ?, 'x', ?, 'old', 16, 1, 1, 'reported', 1, 1)`);
     await env.DB.batch(Array.from({ length: 60 }, (_, i) => row.bind(p.id, hex(1000 + i, 32), alice.id)));

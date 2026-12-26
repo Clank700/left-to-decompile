@@ -124,6 +124,18 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(SyncStub.posts[0]["remove"], [])
         self.assertTrue(SyncStub.posts[0]["final"])
 
+    def run_export_with(self, units: list) -> int:
+        self.report.write_text(json.dumps({"units": units}), encoding="utf-8")
+        return self.run_export()
+
+    def test_broken_reports_cannot_empty_a_project(self) -> None:
+        SyncStub.state = {f"{i:032x}": {"id": f"{i:032x}", "unit": "0" * 16, "size": 4, "matched": 0, "fingerprint": "0" * 16}
+                          for i in range(10)}
+        for units in ([], [{"name": "a.o", "functions": [{"name": "only", "size": "4"}]}]):
+            with self.subTest(units=len(units)):
+                self.assertEqual(self.run_export_with(units), 1)
+        self.assertEqual(SyncStub.posts, [])
+
     def test_tracked_dirty_worktree_is_refused(self) -> None:
         self.report.write_text('{"units": []}', encoding="utf-8")
         self.git("add", "objdiff.json")

@@ -44,7 +44,7 @@ See [PROTOCOL.md](PROTOCOL.md) for the wire format and credit rules.
 | Project reports | Authenticated per project, strict allowlisted schema, chunk and daily caps, stale revisions rejected. |
 | Agent input | Expiring revocable tokens (hashed), schema validation, lease ownership checks, claim and pending limits. |
 | Contributor claims of success | Never credited. |
-| Malicious maintainer | Admin admission, self-accepted credit excluded from rankings, suspension. A maintainer can still attest false matches in their own project; it is recorded as maintainer-attested. |
+| Malicious maintainer | Admin admission, self-accepted credit marked as such, suspension. A maintainer can still attest false matches in their own project; it is recorded as maintainer-attested. |
 | Browser requests | SameSite=Lax `__Host-` cookie plus exact Origin check on every mutation; OAuth state and PKCE; restrictive CSP. |
 | Repository build scripts | Never run server-side. The CLI and instructions warn contributors to isolate them. |
 

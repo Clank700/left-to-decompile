@@ -50,8 +50,14 @@ export const LIMITS = {
   syncTokenDays: 30,
   /** Charged per report request on top of its functions, so empty requests are not free. */
   syncRequestCost: 50,
-  syncFunctionsPerDayApproved: 25_000,
-  syncFunctionsPerDayDraft: 5_000,
+  // Each report also costs syncRequestCost, so 40,000 fits about 32,000 new functions:
+  // more than the largest project surveyed, and about 64,000 of the 100,000 daily rows.
+  syncFunctionsPerDayApproved: 40_000,
+  syncFunctionsPerDayDraft: 40_000,
+  /** One contributor's unaccepted reports in one project: a quarter of what is open, at least this many. */
+  pendingPerProjectFloor: 50,
+  /** A pull request nobody has touched for this long stops holding its functions. */
+  linkedIdleSeconds: 30 * 24 * 60 * 60,
   projectsPerMaintainer: 3,
   tokensPerUser: 10,
   followsPerUser: 100,

@@ -295,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--revision")
     parser.add_argument("--committed-at", type=int)
     parser.add_argument("--allow-dirty", action="store_true")
+    parser.add_argument("--allow-mass-removal", action="store_true",
+                        help="really remove more than half of the functions LTD knows")
     parser.add_argument("--check", action="store_true", help="validate everything and print totals; sends nothing")
     parser.add_argument("--dry-run", action="store_true", help="print the exact data that would be sent; sends nothing")
     args = parser.parse_args(argv)
@@ -320,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         fps = read_fingerprints(resolve_path(manifest_path, fp_path) if isinstance(fp_path, str) else None)
         functions = build_functions(report_data, manifest["target"], fps)
         if not functions:
-            raise ExportError(f"{report_path} lists no functions; the build or objdiff.json is not set up yet")
+            raise ExportError(f"{report_path} lists no functions, which would empty the project; check the build step")
         token = os.environ.get("LTD_SYNC_TOKEN") or (oidc_token(manifest["url"]) if not offline else None)
         if not offline and not token:
             raise ExportError("set LTD_SYNC_TOKEN or run in GitHub Actions with OIDC token request variables")
@@ -331,6 +333,9 @@ def main(argv: list[str] | None = None) -> int:
         local = {fn["id"]: fn for fn in functions}
         changed = [fn for fn in functions if fn["id"] not in current or any(current[fn["id"]].get(k) != fn[k] for k in ("unit", "size", "matched", "fingerprint"))]
         removed = sorted(set(current) - set(local))
+        if len(removed) > len(current) // 2 and not args.allow_mass_removal:
+            raise ExportError(f"this report would remove {len(removed)} of {len(current)} functions; "
+                              "check the build step, or pass --allow-mass-removal if that is intended")
         metadata = {"schema": "ltd.report/1", "target": manifest["target"], "revision": revision, "committed_at": committed_at,
                     "meta": manifest["meta"]}
         payloads = chunks(changed, removed, metadata)
@@ -344,8 +349,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.dry_run:
             print(json.dumps(payloads, indent=2))
         else:
-            for body in payloads:
-                request_json(f"{manifest['url']}/api/sync/{manifest['slug']}/report", token or "", body)
+            for sent, body in enumerate(payloads):
+                try:
+                    request_json(f"{manifest['url']}/api/sync/{manifest['slug']}/report", token or "", body)
+                except ExportError as exc:
+                    if "sync_quota" not in str(exc):
+                        raise
+                    raise ExportError(f"daily upload limit reached after {sent} of {len(payloads)} parts. Nothing is lost: "
+                                      "run this again after 00:00 UTC and it continues where it stopped") from exc
             print(json.dumps({"uploaded_chunks": len(payloads), "changed": len(changed), "removed": len(removed)}))
     except ProjectClosed:
         print("LTD no longer lists this project. You can delete .ltd/ and .github/workflows/ltd.yml.")

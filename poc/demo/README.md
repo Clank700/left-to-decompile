@@ -3,19 +3,26 @@
 The real LTD app on your own computer with GitHub faked, plus a private practice copy of
 `jellees/bkgr` (Game Boy Advance, compiler `agbcc`). Nothing is published, and no game is needed.
 
-## Set up once
+## What a contributor needs
 
-Docker Desktop must be running.
+Windows, Node 20+, git and their AI agent. **No Docker, Python, game or compiler install.** The
+compiler, assembler and preprocessor are four small programs (about 5 MB) that come with the project
+in `.ltd/toolkit`. macOS and Linux builds do not exist yet.
+
+The maintainer side of this demo still uses Python for `.ltd/export.py`, which in a real project runs
+in its CI.
+
+## Set up once
 
 ```
 git clone --depth 1 https://github.com/jellees/bkgr .ltd-local/demo/bkgr
-docker build -t ltd-agbcc .ltd-local/demo/image     # Dockerfile below
-python poc/demo/make_sandbox.py .ltd-local/demo/bkgr .ltd-local/demo/sandbox
+node poc/demo/make_sandbox.mjs .ltd-local/demo/bkgr .ltd-local/demo/toolkit .ltd-local/demo/sandbox
 powershell -File poc/demo/start.ps1 -Reset
 ```
 
-`.ltd-local/demo/image/Dockerfile`: Debian with `build-essential git binutils-arm-none-eabi python3`,
-building `jiangzhengwenjz/agbcc` branch `new_newlib_pret` (tested at `59b966ed`).
+`.ltd-local/demo/toolkit` is built once from source with `poc/demo/toolkit.Dockerfile` (copy it to
+`/out` in the image). That is a publisher's job, such as a CI run; contributors only receive the
+result. It reproduces the container compiler's output for all 661 functions.
 
 ## Maintainer
 
@@ -24,7 +31,7 @@ building `jiangzhengwenjz/agbcc` branch `new_newlib_pret` (tested at `59b966ed`)
 3. Press **Create sync token**, then in `.ltd-local/demo/sandbox` run:
    ```
    $env:LTD_SYNC_TOKEN = "paste it here"
-   python .ltd/check.py
+   node .ltd/check.mjs
    python .ltd/export.py
    ```
    (The integration files are already there, so skip the "Add the integration" prompt.)
@@ -51,4 +58,4 @@ reported match by hand on the Maintain page.
 - Not tested: pull requests, merge and credit; real GitHub sign-in.
 
 Start again: `start.ps1 -Reset` empties the site. Delete `.ltd-local/demo/sandbox` and rerun
-`make_sandbox.py` to restore the code.
+`make_sandbox.mjs` to restore the code.

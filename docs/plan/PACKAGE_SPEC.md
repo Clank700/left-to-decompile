@@ -58,6 +58,15 @@ The package comes from a stranger and is compiled on the contributor's computer.
 A text filter is not a sandbox. The instruction still tells the agent to treat repository files as
 untrusted.
 
+## Toolkits: no installs for contributors
+
+Decided by the Operator: no Docker, and nothing an ordinary user has to set up. A project names a
+toolkit (compiler and helpers) as a download with a pinned SHA-256; the `ltd` command fetches it once
+from the project's release. LTD hosts nothing. The publisher builds it, from source where the licence
+requires. Shown to work for `agbcc` on Windows (`poc/demo`). **(to build)** the download step, macOS
+and Linux builds, and a licence check per toolkit. A toolkit is a program from a stranger, so only
+allowlisted digests may run.
+
 ## Eligibility and freshness
 
 A function is instant-eligible only if: its compiler is freely downloadable and on the allowlist, it

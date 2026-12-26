@@ -5,9 +5,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+// Throw rather than process.exit(): exiting with a request open crashes Node on Windows.
+process.on("uncaughtException", (error) => {
+  process.stderr.write(`ltd: ${error.message}\n`);
+  process.exitCode = 1;
+});
 const fail = (message) => {
-  process.stderr.write(`ltd: ${message}\n`);
-  process.exit(1);
+  throw new Error(message);
 };
 
 const [command, ...rest] = process.argv.slice(2);
@@ -21,9 +25,7 @@ for (let i = 0; i < rest.length; i++) {
 const usage = "usage: ltd.mjs claim|heartbeat|submit|pr|release|status [options]  (see /docs)";
 if (!command || command === "help") {
   console.log(usage);
-  process.exit(0);
-}
-
+} else {
 const base = process.env.LTD_URL ?? fail("set LTD_URL");
 const token = process.env.LTD_TOKEN ?? fail("set LTD_TOKEN");
 const url = new URL(base);
@@ -113,3 +115,4 @@ const commands = {
 };
 
 await (commands[command] ?? (() => fail(usage)))();
+}

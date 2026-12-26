@@ -1,35 +1,42 @@
 # Design
 
-**Idea.** A game cartridge's circuit board. Matched bytes are gold-plated contacts; bytes
-left to decompile are bare pins. That pair (solid gold / thin line) is the only progress
-encoding on the site, and it reads without colour. The word "left" in the headline is
-drawn the same way. It should feel like hardware and machine code, not neon cyberpunk:
-no glitch, scanlines, fake terminals, glow or invented hex.
+**Who it is for.** Someone who likes old games, has an AI assistant and knows nothing about
+decompilation. Home, project cards and Contribute use everyday words ("rebuilt", "piece",
+"your AI"). Project details, Maintain and Docs may use the real terms.
 
-**Surfaces** (`src/web/style.css`, tokens use `light-dark()`)
-- Page: follows the theme. Visitors can override it in the footer.
-- Board (green, both themes): upstream progress by anyone. All progress charts sit here.
-- Slab (gold, dark ink): work credited through LTD, and the AI policy. Never mix the two totals.
+**Idea.** Every byte is a square. Filled squares are rebuilt, small dots are still missing,
+and the edge between them dissolves. The same field is the hero, the strip on each card, the
+stats banner and, reduced to nine cells, the logo.
 
-**Type.** Anybody (wide) for display and figures, Instrument Sans for text, Sometype Mono
-for bytes, code and chart labels. All OFL-1.1, latin subset, bundled by Vite.
+**Look.** Near-black (or cool white), one electric blue, Geist and Geist Mono (OFL-1.1,
+bundled). Orange means exactly one thing: work credited through LTD. No glitch, scanlines,
+neon glow, fake terminals or invented hex. The theme follows the system until the visitor
+uses the header switch.
 
-**Charts** (`src/web/pins.tsx`)
-- `Connector`: current share, snapped to whole contacts. Only 0% is empty, only 100% is full.
-- `Timeline`: one pin per day, 30 to 90 days. A sync is a wide pin; days without one repeat
-  the last reading as a narrower pin and the tooltip says so. Days still to come are faint,
-  which is how a project with one reading stays honest and still looks deliberate.
-- Never interpolate, pad or invent readings.
+**Data** (`field.tsx`, `charts.tsx`)
+- Field counts are exact to the square; small projects get one square per byte. Square
+  positions carry no meaning, and playing with the field never changes a count.
+- 0% is the only empty field and 100% the only full one.
+- Progress lines run from the first reading over at least 30 days. A dashed tail means no
+  newer reading. Never interpolate beyond, pad or invent readings.
+- Upstream totals and LTD credit are always shown separately.
 
-**Motion.** The headline resolves from its own ASCII bytes and counts down to what is left;
-contacts plate from left to right; boards morph between list and project page (View
-Transitions, where supported). All of it is off under `prefers-reduced-motion`.
+**Feel** (`feel.ts`)
+- Sounds are synthesised in Web Audio: soft mallet taps in a pentatonic scale, no files.
+  They play only when the visitor touches the field, plays the byte game or copies
+  something. Vibration follows the same moments on touch devices that support it.
+- One header switch turns both off and is remembered.
+- Motion: fields fill and lines draw when first seen; pressing the field sends a ripple;
+  bytes land with a small bounce, wrong ones knock; cards morph into project pages.
+  `prefers-reduced-motion` turns all of it off.
 
-**Match the bytes** (`pages/home.tsx`) uses real output of clang 22.1.8
-`--target=thumbv4t-none-eabi -mthumb -O2`. Recompile before changing a round.
+**Speed.** No chart, animation or audio library. Canvas work stops off screen and drops to
+about 15 frames a second when idle. Docs, Maintain and Admin load on demand.
+
+**Byte game** (`pages/home.tsx`) uses real output of clang 22.1.8
+`--target=thumbv7m-none-eabi -mthumb -O2`. Recompile before changing a round.
 
 **Rules**
-- CSP is `default-src 'self'`: no inline assets (`assetsInlineLimit: 0`), no `style=""` in raw
-  HTML, no injected `<style>`. React's `style` prop is fine.
-- Say what a thing is in plain words first; keep jargon for Docs.
+- CSP is `default-src 'self'`: no inline assets, no `style=""` in raw HTML, no injected
+  `<style>`. React's `style` prop is fine.
 - No badges, medals, XP or ranks. Model data stays "observations", ordered by sample size.

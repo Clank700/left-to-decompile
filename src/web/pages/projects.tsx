@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { peek, useApi, type Listed, type Meta, type Point, type Project } from "../api";
-import { Connector, shortDay, Timeline, type Reading } from "../pins";
+import { Days, Progress, shortDay, type Reading } from "../charts";
+import { Field } from "../field";
 import { ago, bytes, Figure, Load, num, percent, plural, Repo, Table, User, useTitle, when } from "../ui";
 
 const levels = (history: Point[]): Reading[] =>
@@ -11,52 +12,49 @@ const levels = (history: Point[]): Reading[] =>
     text: `${percent(h.matched_bytes, h.total_bytes)}, ${bytes(h.matched_bytes)} of ${bytes(h.total_bytes)}`,
   }));
 
-/** A project drawn as a circuit board: history on its face, current progress on its edge. */
-export function Board({ project: p, history, full = false, children }: { project: Project; history: Point[]; full?: boolean; children?: ReactNode }) {
-  const s = p.stats;
+const share = (p: Project) => (p.stats?.total_bytes ? p.stats.matched_bytes / p.stats.total_bytes : 0);
+
+/** One project: its name, how far along it is, the graph, and its bytes as squares. */
+export function Card({ project: p, history, full = false, children }: { project: Project; history: Point[]; full?: boolean; children?: ReactNode }) {
+  const s = p.stats, known = s && s.total_bytes > 0;
   const Title = full ? "h1" : "h3";
   const left = s ? s.total - s.matched : 0;
-  const summary = s ? `${percent(s.matched_bytes, s.total_bytes)} of ${p.name} is matched.` : "";
+  const summary = known ? `${percent(s.matched_bytes, s.total_bytes)} of ${p.name} is rebuilt.` : "";
   return (
-    <article className={full ? "board full" : "board"} style={{ viewTransitionName: `board-${p.slug}` }}>
-      <div className="face">
-        <div className="about">
-          <Title>{full ? p.name : <Link href={`/projects/${p.slug}`}>{p.name}</Link>}</Title>
-          <p>{p.summary}</p>
-          <p className="silk">{p.platform} / {p.arch}{p.paused ? <strong> / Paused by its maintainer</strong> : null}</p>
-        </div>
-        {s && s.total_bytes > 0 ? (
-          <>
-            <div className="now">
-              <p className="big">{percent(s.matched_bytes, s.total_bytes)}</p>
-              <p>{bytes(s.matched_bytes)} of {bytes(s.total_bytes)} matched<br />{left ? `${plural(left, "function")} left` : "Nothing left to decompile"}</p>
-            </div>
-            <div className="graph">
-              {history.length ? (
-                <Timeline readings={levels(history)} max={100} mode="level" interactive={full} note={history.length === 1 ? "First reading" : "Now"} axis={full ? ["100%", "50%", "0"] : undefined}
-                  label={`Matched share per day since ${shortDay(Date.parse(history[0]!.day) / 86_400_000)}. ${summary}`} />
-              ) : <p className="silk">The daily graph starts with the next sync.</p>}
-              <p className="silk key"><span className="k-gold">Matched</span><span className="k-bare">Left</span><span>One pin per day</span></p>
-            </div>
-          </>
-        ) : <p className="now silk">Waiting for its first sync. Progress appears here after that.</p>}
-        <div className="go">
-          {children ?? (
-            <>
-              {left > 0 && !p.paused && <Link className="button quiet" href={`/contribute?project=${p.slug}`}>Contribute</Link>}
-              <Link href={`/projects/${p.slug}`} aria-label={`Details of ${p.name}`}>Details</Link>
-            </>
-          )}
-        </div>
+    <article className={full ? "card project-card full" : "card project-card"} style={{ viewTransitionName: `card-${p.slug}` }}>
+      <div className="about">
+        <p className="meta">{p.platform} · {p.arch}{p.paused ? <strong>Paused</strong> : null}</p>
+        <Title>{full ? p.name : <Link href={`/projects/${p.slug}`}>{p.name}</Link>}</Title>
+        <p>{p.summary}</p>
       </div>
-      <Connector part={s?.matched_bytes ?? 0} whole={s?.total_bytes ?? 0} label={summary || "No progress data yet"} />
+      {known ? (
+        <>
+          <div className="now">
+            <p className="big">{percent(s.matched_bytes, s.total_bytes)}</p>
+            <p>{bytes(s.matched_bytes)} of {bytes(s.total_bytes)} rebuilt<br />{left ? `${plural(left, "piece")} left` : "Nothing left to decompile"}</p>
+          </div>
+          <div className="graph">
+            {history.length ? <Progress readings={levels(history)} large={full} label={`Share rebuilt since ${shortDay(Date.parse(history[0]!.day) / 86_400_000)}. ${summary}`} />
+              : <p className="empty">The graph starts with the next sync.</p>}
+          </div>
+          <div className="strip"><Field total={s.total_bytes} matched={s.matched_bytes} pitch={full ? 11 : 9} label={summary} /></div>
+        </>
+      ) : <p className="now empty">Waiting for its first sync.</p>}
+      <div className="go">
+        {children ?? (
+          <>
+            {left > 0 && !p.paused && <Link className="button quiet" href={`/contribute?project=${p.slug}`} aria-label={`Contribute to ${p.name}`}>Contribute</Link>}
+            <Link className="more" href={`/projects/${p.slug}`} aria-label={`Details of ${p.name}`}>Details</Link>
+          </>
+        )}
+      </div>
     </article>
   );
 }
 
-export function Boards({ projects, empty }: { projects: Listed[]; empty?: ReactNode }) {
+export function Cards({ projects, empty }: { projects: Listed[]; empty?: ReactNode }) {
   if (!projects.length) return <p className="empty">{empty ?? <>No projects are listed yet. If you maintain one, <Link href="/maintain">add it</Link>.</>}</p>;
-  return <div className={projects.length === 1 ? "boards one" : "boards"}>{projects.map((p) => <Board key={p.slug} project={p} history={p.history} />)}</div>;
+  return <div className={projects.length === 1 ? "cards one" : "cards"}>{projects.map((p) => <Card key={p.slug} project={p} history={p.history} />)}</div>;
 }
 
 const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
@@ -65,7 +63,6 @@ const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
   near: ["Closest to done", (a, b) => share(b) - share(a)],
 };
 const remaining = (p: Project) => (p.stats ? p.stats.total_bytes - p.stats.matched_bytes : 0);
-const share = (p: Project) => (p.stats?.total_bytes ? p.stats.matched_bytes / p.stats.total_bytes : 0);
 
 export function Projects() {
   useTitle("Projects");
@@ -86,7 +83,7 @@ export function Projects() {
       </div>
       <Load state={state}>
         {(d) => (
-          <Boards projects={d.projects.filter((p) => `${p.name} ${p.platform} ${p.arch} ${p.compiler}`.toLowerCase().includes(q.trim().toLowerCase())).sort(SORTS[sort]![1])}
+          <Cards projects={d.projects.filter((p) => `${p.name} ${p.platform} ${p.arch} ${p.compiler}`.toLowerCase().includes(q.trim().toLowerCase())).sort(SORTS[sort]![1])}
             empty={q ? <>Nothing matches “{q}”.</> : undefined} />
         )}
       </Load>
@@ -126,7 +123,7 @@ export function ProjectPage({ slug }: { slug: string }) {
   const detail = useApi<Detail>(`/api/projects/${slug}`);
   const board = useApi<{ leaderboard: { login: string; functions: number; bytes: number }[] }>(`/api/leaderboard?project=${slug}`);
   const meta = useApi<Meta>("/api/meta");
-  // Arriving from a list, the board is already known, so it can paint (and morph) at once.
+  // Arriving from a list, the card is already known, so it can paint (and morph) at once.
   const listed = peek<{ projects: Listed[] }>("/api/projects")?.projects.find((p) => p.slug === slug);
   const p = detail.data?.project ?? listed;
   const history = detail.data?.history ?? listed?.history ?? [];
@@ -139,14 +136,14 @@ export function ProjectPage({ slug }: { slug: string }) {
   });
   return (
     <section className="page wide project">
-      <Board project={p} history={history} full>
+      <Card project={p} history={history} full>
         {p.paused ? <p>Paused. No new work is handed out right now.</p> : <Link className="button" href={`/contribute?project=${p.slug}`}>Contribute to this project</Link>}
         <Repo name={p.repo_full_name} />
-      </Board>
+      </Card>
       <Load state={detail}>
         {(d) => (
           <>
-            <section className="slab" aria-labelledby="ltd">
+            <section className="card ltd" aria-labelledby="ltd">
               <h2 id="ltd">Through Left to Decompile</h2>
               <dl className="figures">
                 <Figure value={bytes(d.ltd.bytes)} label="merged and credited" />
@@ -156,11 +153,11 @@ export function ProjectPage({ slug }: { slug: string }) {
               </dl>
             </section>
             <div className="columns">
-              <section>
+              <section className="card">
                 <h2>What’s left, by difficulty</h2>
                 {p.stats ? <Tiers open={p.stats.open_by_tier} meta={meta.data} /> : <p className="empty">Not known until the first sync.</p>}
               </section>
-              <section>
+              <section className="card">
                 <h2>Contributors</h2>
                 <Load state={board}>
                   {(b) => <Table head={["Name", "Matched", "Functions"]} empty="Nobody yet. The first merged match appears here."
@@ -171,7 +168,7 @@ export function ProjectPage({ slug }: { slug: string }) {
             {gains.some((g) => g.value !== 0) && (
               <section>
                 <h2>Change at each sync</h2>
-                <div className="on-page"><Timeline readings={gains} mode="amount" interactive label="Bytes gained or lost at each sync." /></div>
+                <div className="card"><Days readings={gains} label="Bytes gained or lost at each sync." /></div>
               </section>
             )}
             <div className="columns">

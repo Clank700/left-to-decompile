@@ -14,9 +14,8 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
-    "@fontsource-variable/anybody": "^6.0.0",
-    "@fontsource-variable/instrument-sans": "^6.0.0",
-    "@fontsource-variable/sometype-mono": "^6.0.0",
+    "@fontsource-variable/geist": "^6.0.0",
+    "@fontsource-variable/geist-mono": "^6.0.0",
     "hono": "^5.0.5",
     "marked": "^18.4.4",
     "react": "^19.3.1",

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useApi, type Listed } from "../api";
-import { Connector, Timeline } from "../pins";
+import { Days } from "../charts";
+import { Field } from "../field";
 import { ago, bytes, Figure, Load, num, percent, plural, Status, Table, User, useTitle, when } from "../ui";
 
 function Section({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
@@ -21,7 +22,7 @@ function Section({ title, intro, children }: { title: string; intro?: ReactNode;
   );
 }
 
-interface Overview {
+export interface Overview {
   upstream: { projects: number; completed: number; functions: number; matched_functions: number; bytes: number; matched_bytes: number };
   ltd: { contributors: number; functions: number; bytes: number; prs: number; self_accepted: number; daily: { day: string; functions: number; bytes: number }[] };
   reserved: number;
@@ -32,56 +33,55 @@ export function Stats() {
   const state = useApi<Overview>("/api/stats");
   const projects = useApi<{ projects: Listed[] }>("/api/projects");
   return (
-    <Section title="The count so far">
+    <Section title="Stats">
       <Load state={state}>
         {({ upstream: u, ltd, reserved, awaiting_review }) => (
           <>
-            <section className="board totals" aria-labelledby="up">
-              <div className="face">
-                <div className="about">
-                  <h2 id="up">Every listed project</h2>
-                  <p>All matching work by everyone, here or elsewhere.</p>
-                </div>
-                <div className="now">
-                  <p className="big">{bytes(u.matched_bytes)}</p>
-                  <p>matched of {bytes(u.bytes)}, {percent(u.matched_bytes, u.bytes)}</p>
-                </div>
-                <dl className="figures">
-                  <Figure value={num(u.matched_functions)} label={`of ${plural(u.functions, "function")} matched`} />
-                  <Figure value={num(u.projects)} label={u.projects === 1 ? "project listed" : "projects listed"} />
-                  <Figure value={num(u.completed)} label="reached 100%" />
-                </dl>
+            <section className="card totals" aria-labelledby="up">
+              <div>
+                <h2 id="up">Every listed project</h2>
+                <p>Everything rebuilt so far, by anyone, here or elsewhere.</p>
               </div>
-              <Connector part={u.matched_bytes} whole={u.bytes} label={`${percent(u.matched_bytes, u.bytes)} of all bytes matched`} />
+              <div className="now">
+                <p className="big">{bytes(u.matched_bytes)}</p>
+                <p>rebuilt of {bytes(u.bytes)}<br />{percent(u.matched_bytes, u.bytes)}</p>
+              </div>
+              <div className="totals-field"><Field total={u.bytes} matched={u.matched_bytes} pitch={13} live label={`${percent(u.matched_bytes, u.bytes)} of all bytes rebuilt`} /></div>
+              <dl className="figures">
+                <Figure value={num(u.matched_functions)} label={`of ${plural(u.functions, "function")} matched`} />
+                <Figure value={num(u.projects)} label={u.projects === 1 ? "project listed" : "projects listed"} />
+                <Figure value={num(u.completed)} label="reached 100%" />
+              </dl>
             </section>
 
-            <section className="slab" aria-labelledby="ltd">
-              <h2 id="ltd">Through Left to Decompile</h2>
-              <p>Only matches handed out here, merged upstream and credited.</p>
+            <section className="card ltd" aria-labelledby="ltd">
+              <div>
+                <h2 id="ltd">Through Left to Decompile</h2>
+                <p>Only work handed out here, accepted by its project and credited.</p>
+              </div>
               <dl className="figures">
                 <Figure value={num(ltd.contributors)} label={ltd.contributors === 1 ? "contributor" : "contributors"} />
-                <Figure value={bytes(ltd.bytes)} label="matched" />
+                <Figure value={bytes(ltd.bytes)} label="rebuilt" />
                 <Figure value={num(ltd.functions)} label={ltd.functions === 1 ? "function" : "functions"} />
                 <Figure value={num(ltd.prs)} label={ltd.prs === 1 ? "pull request" : "pull requests"} />
               </dl>
               {ltd.daily.length ? (
                 <>
-                  <Timeline mode="amount" interactive label="Bytes credited per day."
-                    readings={ltd.daily.map((d) => ({ day: d.day, value: d.bytes, text: `${bytes(d.bytes)}, ${plural(d.functions, "function")}` }))} />
+                  <Days label="Bytes credited per day." readings={ltd.daily.map((d) => ({ day: d.day, value: d.bytes, text: `${bytes(d.bytes)}, ${plural(d.functions, "function")}` }))} />
                   <p className="fine">Bytes credited per day, last 90 days at most.{ltd.self_accepted > 0 && ` ${plural(ltd.self_accepted, "function was", "functions were")} accepted by a maintainer on their own project and left off the People page.`}</p>
                 </>
               ) : <p className="fine">Nothing merged yet. The first credited match starts this graph.</p>}
             </section>
 
             <div className="columns">
-              <section>
+              <section className="card">
                 <h2>In motion</h2>
                 <dl className="figures">
                   <Figure value={num(reserved)} label={reserved === 1 ? "function being worked on" : "functions being worked on"} />
                   <Figure value={num(awaiting_review)} label="awaiting review" />
                 </dl>
               </section>
-              <section>
+              <section className="card">
                 <h2>Project by project</h2>
                 <Load state={projects}>
                   {(d) => d.projects.length ? (
@@ -90,7 +90,7 @@ export function Stats() {
                         <li key={p.slug}>
                           <Link href={`/projects/${p.slug}`}>{p.name}</Link>
                           <b>{p.stats ? percent(p.stats.matched_bytes, p.stats.total_bytes) : "no data"}</b>
-                          <Connector part={p.stats?.matched_bytes ?? 0} whole={p.stats?.total_bytes ?? 0} label={`${p.name} progress`} />
+                          <div className="strip"><Field total={p.stats?.total_bytes ?? 0} matched={p.stats?.matched_bytes ?? 0} pitch={8} label={`${p.name} progress`} /></div>
                         </li>
                       ))}
                     </ul>
@@ -198,7 +198,7 @@ export function Profile({ login }: { login: string }) {
               <h1 className="person">{d.user.avatar_url && <img src={d.user.avatar_url} alt="" width="72" height="72" />}{d.user.login}</h1>
               {d.projects.length ? (
                 <>
-                  <section className="slab">
+                  <section className="card ltd">
                     <dl className="figures">
                       <Figure value={bytes(sum("bytes"))} label="matched and merged" />
                       <Figure value={num(sum("functions"))} label={sum("functions") === 1 ? "function" : "functions"} />

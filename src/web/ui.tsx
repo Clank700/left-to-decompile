@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import type { State } from "./api";
+import { feel } from "./feel";
 
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -76,7 +77,7 @@ export function Copy({ text, label = "Copy", copied = false }: { text: string; l
   return (
     <div className="copy">
       <pre tabIndex={0}>{text}</pre>
-      <button type="button" onClick={() => void copyText(text).then((ok) => { set(ok); setFailed(!ok); })}>{done ? "Copied" : label}</button>
+      <button type="button" onClick={() => void copyText(text).then((ok) => { if (ok) feel.press(); set(ok); setFailed(!ok); })}>{done ? "Copied" : label}</button>
       <span role="status" className={failed ? "bad" : "sr"}>{failed ? "Your browser blocked copying. Select the text instead." : done ? "Copied" : ""}</span>
     </div>
   );

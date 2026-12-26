@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, useApi, type Me, type Meta, type State, type Stats } from "../api";
 import { bytes, Copy, formData, Load, num, percent, Repo, Status, Table, useAction, User, useTitle } from "../ui";
-import { Connector } from "../pins";
+import { Field } from "../field";
 import { SignIn } from "./contribute";
 
 interface Mine {
@@ -75,12 +75,12 @@ function Manage({ p, reload }: { p: Mine; reload: () => Promise<void> }) {
   );
 
   return (
-    <section className="managed" aria-labelledby={`m-${p.slug}`}>
+    <section className="card managed" aria-labelledby={`m-${p.slug}`}>
       <div className="managed-head">
         <h2 id={`m-${p.slug}`}>{p.name}</h2>
         <p><strong>{STATUS[p.status] ?? p.status}{p.paused ? ", paused" : ""}</strong> <Repo name={p.repo_full_name} /> {p.target}</p>
         {p.stats && <p>{percent(p.stats.matched_bytes, p.stats.total_bytes)} matched across {num(p.stats.total)} functions</p>}
-        <Connector part={p.stats?.matched_bytes ?? 0} whole={p.stats?.total_bytes ?? 0} label={p.stats ? `${percent(p.stats.matched_bytes, p.stats.total_bytes)} matched` : "Not synced yet"} />
+        <div className="strip"><Field total={p.stats?.total_bytes ?? 0} matched={p.stats?.matched_bytes ?? 0} pitch={9} label={p.stats ? `${percent(p.stats.matched_bytes, p.stats.total_bytes)} matched` : "Not synced yet"} /></div>
       </div>
       {p.review_note && <p className="notice">Reviewer note: {p.review_note}</p>}
       {message}

@@ -11,7 +11,7 @@ function Tokens() {
       <h2>Live tokens</h2>
       {message}
       <Load state={tokens}>
-        {(d) => <Table head={["Label", "Use", "Project", "Expires", ""]} empty="None. Creating an instruction makes one."
+        {(d) => <Table head={["Label", "Use", "Project", "Expires", ""]} empty="None. Copying a message to your AI makes one."
           rows={d.tokens.map((t) => [t.label, t.kind === "sync" ? "project sync" : "agent", t.project ?? "any", when(t.expires_at),
             <button type="button" className="quiet" disabled={busy} aria-label={`Revoke ${t.label}`} onClick={() => void run(async () => { await api(`/api/me/tokens/${t.id}`, undefined, "DELETE"); await tokens.reload(); })}>Revoke</button>])} />}
       </Load>

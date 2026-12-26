@@ -49,7 +49,7 @@ Never upgrade the account to a paid plan.
 
 [Architecture](docs/ARCHITECTURE.md) · [Protocol](docs/PROTOCOL.md) ·
 [Platform research](docs/RESEARCH.md) · [Draft legal pages](docs/legal/) ·
-[Fixture](fixture/README.md)
+[Design](docs/DESIGN.md) · [Fixture](fixture/README.md)
 
 ## Status (2026-12-26)
 
@@ -64,7 +64,7 @@ the pipeline, not model ability, and recorded no model name.
 pause, forged-evidence rejection, quotas.
 
 **Not built yet.**
-- Visual design; the UI is plain and not yet reviewed by eye on mobile.
+- Visual design has not been checked on Firefox, Safari, screen readers or real phones.
 - Separate tracking of non-matching foundational work.
 - Difficulty uses size and failure history only, not dependencies.
 - UI for task exclusions and tier overrides (the API exists).

@@ -1,4 +1,5 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-export default defineConfig({ plugins: [react()] });
+// The CSP forbids data: URIs, so assets are never inlined.
+export default defineConfig({ plugins: [react()], build: { assetsInlineLimit: 0 } });

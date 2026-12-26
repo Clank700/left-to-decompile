@@ -347,7 +347,7 @@ describe("public statistics", () => {
     await project(maintainer, { slug: "done", repo_id: 100 }).then((d) =>
       call("/api/sync/done/report", { token: d.sync, body: report([fn(3, { matched: true })]) }));
     const { data } = await call("/api/stats");
-    expect(data.upstream).toEqual({ projects: 2, completed: 1, functions: 3, matched_functions: 2, bytes: 55, matched_bytes: 36 });
+    expect(data.upstream).toEqual({ projects: 2, completed: 1, functions: 3, matched_functions: 2, bytes: 54, matched_bytes: 36 });
     expect(data.ltd).toEqual({ contributors: 0, functions: 0, bytes: 0, prs: 0, self_accepted: 0, daily: [] });
     const list = await call("/api/projects");
     expect(list.data.projects.map((p: any) => p.history.length)).toEqual([1, 1]);

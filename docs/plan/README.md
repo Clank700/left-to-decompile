@@ -61,23 +61,22 @@ compiler is freely downloadable; no new dashboard; allocation stays as it is apa
 
 These exist now, independent of the plan:
 
-- **Game ownership can leak.** Profiles are public by default and list contributions per project.
-  Contributing to a project that needs a copy of the game implies owning it (PRIVACY_LIBRARY.md).
 - **Maintainer "accept" credits without compiler verification or a merge.** It is recorded as
   maintainer-attested, but the site's wording should not call it verified.
 - **A claim that finds nothing reads every open task** (2029 rows for 2000 tasks).
 
-## Decisions for the Operator
+## Decided by the Operator (2026-12-26)
 
-1. **Profiles:** leave per-project contributions public by default, or hide projects that need the
-   game unless the contributor turns it on? Recommended: hide by default.
-2. **Contacting a maintainer:** may one be drafted for you to send (suggested: Melee, which allows AI
-   matching)? Nobody has been contacted.
-3. **Who may enrol:** owner only, or owner approves once and names other maintainers? Recommended:
-   the second, otherwise the people who actually run a project are locked out.
-4. **Organisation repositories** need the GitHub `read:org` permission, asked only at enrolment.
-   Today LTD asks for no permissions at all. Accept?
-5. **Marathons** override every preference except "cannot build this one", as you asked. Astra argued
-   for opt-in. Recommended: keep as is.
-6. **Publishing packages** needs a legal answer before any commercial game. Until then: original or
-   open-licensed code only.
+- **Middle man only.** LTD hosts no code or function material.
+- **Public profiles stay as they are.** Showing which projects someone worked on is acceptable.
+- **Enrolment:** only people who control the repository. The current check (GitHub admin on the
+  repository) does this; contributors and write access are refused.
+- **Maintainer outreach:** the Operator will ask friends with matching projects. No drafts needed.
+- **Marathons:** not opt-in. Only for projects everyone can take part in (no local game needed);
+  anyone who still cannot falls back to normal allocation. The eligibility rule is not built.
+
+## Open
+
+- **Commercial games.** The live rules admit only original, open-licensed or rights-holder-authorised
+  projects, so none of the surveyed commercial decompilations can be listed today. Changing that needs
+  the Operator's decision and legal advice.

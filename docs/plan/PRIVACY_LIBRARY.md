@@ -20,7 +20,7 @@ game-required project implies the contributor probably has the game.
 
 | Threat | Exposure | Control |
 | --- | --- | --- |
-| Public profile, per-project leaderboard, marathon list | **exists today**: profiles default to public and list projects | do not list game-required projects under a name unless the contributor turns it on per project |
+| Public profile, per-project leaderboard, marathon list | profiles default to public and list projects | accepted by the Operator; the existing profile switch hides it |
 | Maintainer view of submissions | maintainer sees who claimed in their project | unavoidable; say so before the first local claim |
 | Public pull request in the upstream repository | permanent, public, outside LTD | say so plainly before the first local claim |
 | Claim request body | list of owned slugs reaches the server | send one project at a time; never store or log the list |

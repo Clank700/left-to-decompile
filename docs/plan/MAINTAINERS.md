@@ -17,14 +17,9 @@ Wording on the page: "You approve every change. LTD cannot merge. Pause any time
 
 ## Ownership
 
-| Repository | Who may enrol | Check |
-| --- | --- | --- |
-| Personal | the owner | `repo.owner.id` equals the signed-in user's GitHub id. No extra permission. |
-| Organisation | an organisation owner | membership role `admin`, needs `read:org`, asked only here. |
-
-Admin, maintain or write access is not ownership. Today LTD accepts `permissions.admin`, so this is
-stricter than what is live. Recommended addition: the owner can name maintainers who then manage the
-project.
+Only people who control the repository may enrol it: GitHub `admin` permission on that repository, as
+live today. On a personal repository that is the owner alone; collaborators get write access, which is
+refused. Organisations may have several admins, any of whom may enrol. No extra GitHub permission.
 
 Binding and change:
 

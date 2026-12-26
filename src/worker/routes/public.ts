@@ -21,9 +21,9 @@ export function clearMemo() {
   memo.clear();
 }
 
-async function cached<T>(c: Context<Ctx>, seconds: number, load: () => Promise<T>) {
-  // Ignore unrelated query parameters so they cannot bypass the memo.
-  const key = `${c.req.path}?${["project", "window", "category"].map((q) => c.req.query(q)?.slice(0, 40) ?? "").join("&")}`;
+async function cached<T>(c: Context<Ctx>, seconds: number, load: () => Promise<T>, vary = "") {
+  // Only parameters a route really reads, already normalised, so junk cannot bypass the memo.
+  const key = `${c.req.path}?${vary}`;
   let hit = memo.get(key);
   if (!hit || hit.until < Date.now()) {
     if (memo.size > 500) memo.clear();
@@ -55,8 +55,11 @@ interface MarathonProject {
   repo_full_name: string;
   art_json: string | null;
   marathon_ready: number;
+  paused: number;
   stats_json: string | null;
 }
+
+interface Contributor { marathon_id: number; login: string; public_profile: number; functions: number; bytes: number; breakthroughs: number }
 
 interface ProjectRow {
   id: number;
@@ -85,12 +88,17 @@ const shape = ({ id, stats_json, art_json, ...p }: ProjectRow) => ({
 });
 
 /** Unknown values fall back to all time. */
+const windowName = (window: string | undefined) =>
+  window !== undefined && Object.hasOwn(WINDOWS, window) ? (window as keyof typeof WINDOWS) : "all";
+
 function since(window: string | undefined) {
-  const seconds = WINDOWS[window as keyof typeof WINDOWS] ?? 0;
+  const seconds = WINDOWS[windowName(window)];
   return seconds ? now() - seconds : 0;
 }
 
 const CATEGORIES = ["bytes", "functions", "projects", "breakthroughs"] as const;
+const category = (value: string | undefined) => CATEGORIES.find((x) => x === value) ?? "bytes";
+const projectParam = (value: string | undefined) => (value && /^[a-z0-9-]{2,40}$/.test(value) ? value : null);
 
 export interface Point {
   day: string;
@@ -206,7 +214,7 @@ export const publicRoutes = new Hono<Ctx>()
         reserved: reserved!.results[0]!.n,
         awaiting_review: waiting!.results[0]!.n,
       };
-    }),
+    }, windowName(c.req.query("window"))),
   )
   .get("/activity", (c) =>
     cached(c, 30, async () => {
@@ -223,7 +231,7 @@ export const publicRoutes = new Hono<Ctx>()
   .get("/leaderboard", (c) =>
     cached(c, 120, async () => {
       // The column name comes from a fixed list, never from the request itself.
-      const by = CATEGORIES.find((x) => x === c.req.query("category")) ?? "bytes";
+      const by = category(c.req.query("category"));
       const { results } = await c.env.DB.prepare(
         `SELECT u.login, u.avatar_url, COUNT(*) AS functions, SUM(s.size) AS bytes,
                 COUNT(DISTINCT s.project_id || '#' || s.pr_number) AS prs, COUNT(DISTINCT s.project_id) AS projects,
@@ -234,10 +242,10 @@ export const publicRoutes = new Hono<Ctx>()
          GROUP BY u.id ${by === "breakthroughs" ? "HAVING SUM(s.breakthrough) > 0" : ""}
          ORDER BY ${by} DESC, bytes DESC, functions DESC LIMIT 100`,
       )
-        .bind(c.req.query("project") ?? null, since(c.req.query("window")))
+        .bind(projectParam(c.req.query("project")), since(c.req.query("window")))
         .all();
       return { leaderboard: results };
-    }),
+    }, `${projectParam(c.req.query("project")) ?? ""} ${windowName(c.req.query("window"))} ${category(c.req.query("category"))}`),
   )
   .get("/models", (c) =>
     cached(c, 300, async () => {
@@ -269,7 +277,7 @@ export const publicRoutes = new Hono<Ctx>()
       const [working, day, recent, marathon] = await db.batch<Record<string, number | string | null>>([
         db.prepare(
           `SELECT COUNT(DISTINCT x.id) AS agents, COUNT(DISTINCT x.user_id) AS people, COUNT(*) AS functions
-           FROM tasks k JOIN claims x ON x.id = k.claim_id WHERE k.claim_id IS NOT NULL AND x.expires_at > ?`,
+           FROM claims x CROSS JOIN tasks k ON k.claim_id = x.id WHERE x.expires_at > ?`,
         ).bind(t),
         db.prepare("SELECT COUNT(*) AS functions, COALESCE(SUM(size), 0) AS bytes FROM submissions WHERE status = 'accepted' AND accepted_at >= ?").bind(t - 86400),
         db.prepare(
@@ -281,7 +289,10 @@ export const publicRoutes = new Hono<Ctx>()
         db.prepare(
           `SELECT m.id, m.starts_at, m.ends_at, m.vote_closes_at, p.slug AS winner, p.name AS winner_name
            FROM marathons m LEFT JOIN projects p ON p.id = m.winner_project_id
-           WHERE m.cancelled = 0 AND m.ends_at > ? ORDER BY m.starts_at LIMIT 1`,
+           WHERE m.cancelled = 0 AND m.ends_at > ?1
+             -- A vote that produced no playable winner is not an event.
+             AND (m.vote_closes_at > ?1 OR (p.status = 'approved' AND p.paused = 0))
+           ORDER BY m.starts_at LIMIT 1`,
         ).bind(t),
       ]);
       return { now: t, working: working!.results[0], last_day: day!.results[0], recent: recent!.results, marathon: marathon!.results[0] ?? null };
@@ -297,46 +308,63 @@ export const publicRoutes = new Hono<Ctx>()
         .all<MarathonRow>();
       const { results: projects } = await db
         .prepare(
-          `SELECT id, slug, name, platform, repo_full_name, art_json, marathon_ready, stats_json FROM projects
+          `SELECT id, slug, name, platform, repo_full_name, art_json, marathon_ready, paused, stats_json FROM projects
            WHERE status = 'approved' LIMIT 200`,
         )
         .all<MarathonProject>();
       const card = (p: MarathonProject) => ({ slug: p.slug, name: p.name, platform: p.platform, ...artUrls(p.repo_full_name, p.art_json) });
-      const marathons = [];
-      for (const m of rows) {
+      // A fixed number of grouped queries, however many events there have been.
+      const ids = JSON.stringify(rows.map((m) => m.id));
+      const inEvents = "marathon_id IN (SELECT value FROM json_each(?1))";
+      const [votes, joined, working, totals, people] = await db.batch<Record<string, number | string>>([
+        db.prepare(`SELECT marathon_id, project_id, COUNT(*) AS n FROM marathon_votes WHERE ${inEvents} GROUP BY marathon_id, project_id`).bind(ids),
+        db.prepare(`SELECT marathon_id, COUNT(DISTINCT user_id) AS n FROM claims WHERE ${inEvents} GROUP BY marathon_id`).bind(ids),
+        db.prepare(
+          `SELECT x.marathon_id, COUNT(DISTINCT x.id) AS n FROM claims x CROSS JOIN tasks k ON k.claim_id = x.id
+           WHERE x.expires_at > ?1 AND x.marathon_id IS NOT NULL GROUP BY x.marathon_id`,
+        ).bind(t),
+        db.prepare(
+          `SELECT marathon_id, status = 'accepted' AS accepted, COUNT(*) AS functions, COALESCE(SUM(size), 0) AS bytes,
+                  COALESCE(SUM(breakthrough), 0) AS breakthroughs
+           FROM submissions WHERE ${inEvents} AND status IN ('reported','verified','accepted') GROUP BY marathon_id, accepted`,
+        ).bind(ids),
+        db.prepare(
+          `SELECT s.marathon_id, u.login, u.public_profile, COUNT(*) AS functions, SUM(s.size) AS bytes, SUM(s.breakthrough) AS breakthroughs
+           FROM submissions s JOIN users u ON u.id = s.user_id
+           WHERE s.${inEvents} AND s.status = 'accepted' AND u.suspended = 0 GROUP BY s.marathon_id, u.id
+           ORDER BY bytes DESC LIMIT 1000`,
+        ).bind(ids),
+      ]);
+      const parse = (s: string | null | undefined) => (s ? JSON.parse(s) : null);
+      const accepted = people!.results as unknown as Contributor[];
+      const marathons = rows.map((m) => {
         const winner = projects.find((p) => p.id === m.winner_project_id);
-        const status = t >= m.ends_at ? "ended" : t >= m.starts_at ? "live" : t >= m.vote_closes_at ? "scheduled" : "voting";
-        const [votes, joined, people, waiting, working] = await db.batch<Record<string, number | string>>([
-          db.prepare("SELECT project_id, COUNT(*) AS n FROM marathon_votes WHERE marathon_id = ? GROUP BY project_id").bind(m.id),
-          db.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM claims WHERE marathon_id = ?").bind(m.id),
-          db.prepare(
-            `SELECT u.login, u.public_profile, COUNT(*) AS functions, SUM(s.size) AS bytes, SUM(s.breakthrough) AS breakthroughs
-             FROM submissions s JOIN users u ON u.id = s.user_id
-             WHERE s.marathon_id = ? AND s.status = 'accepted' GROUP BY u.id ORDER BY bytes DESC LIMIT 200`,
-          ).bind(m.id),
-          db.prepare("SELECT COUNT(*) AS functions, COALESCE(SUM(size), 0) AS bytes FROM submissions WHERE marathon_id = ? AND status IN ('reported','verified')").bind(m.id),
-          db.prepare("SELECT COUNT(DISTINCT x.id) AS n FROM claims x JOIN tasks k ON k.claim_id = x.id WHERE x.marathon_id = ? AND x.expires_at > ?").bind(m.id, t),
-        ]);
-        const count = (id: number) => Number(votes!.results.find((v) => v.project_id === id)?.n ?? 0);
-        const parse = (s: string | null | undefined) => (s ? JSON.parse(s) : null);
-        const accepted = people!.results as unknown as { login: string; public_profile: number; functions: number; bytes: number; breakthroughs: number }[];
-        marathons.push({
+        // "void": voting closed with nothing playable. "paused": the winner cannot take claims right now.
+        const status = t < m.vote_closes_at ? "voting"
+          : !winner ? "void"
+          : t >= m.ends_at ? "ended"
+          : t < m.starts_at ? "scheduled"
+          : winner.paused ? "paused" : "live";
+        const own = <T extends Record<string, unknown>>(list: T[]) => list.filter((x) => x.marathon_id === m.id);
+        const total = (done: number) => own(totals!.results).find((x) => x.accepted === done);
+        const sums = (done: number) => ({ functions: Number(total(done)?.functions ?? 0), bytes: Number(total(done)?.bytes ?? 0) });
+        return {
           id: m.id, starts_at: m.starts_at, ends_at: m.ends_at, vote_closes_at: m.vote_closes_at, status,
           winner: winner ? card(winner) : null,
           candidates: status === "voting"
-            ? projects.filter((p) => p.marathon_ready).map((p) => ({ ...card(p), votes: count(p.id) })).sort((a, b) => b.votes - a.votes)
+            ? projects.filter((p) => p.marathon_ready && !p.paused)
+                .map((p) => ({ ...card(p), votes: Number(own(votes!.results).find((v) => v.project_id === p.id)?.n ?? 0) }))
+                .sort((a, b) => b.votes - a.votes)
             : [],
-          progress: winner
-            ? { start: parse(m.start_stats), latest: parse(status === "ended" ? m.end_stats : winner.stats_json) }
-            : null,
-          participants: Number(joined!.results[0]!.n),
-          agents_active: Number(working!.results[0]!.n),
-          accepted: accepted.reduce((a, x) => ({ functions: a.functions + x.functions, bytes: a.bytes + x.bytes, breakthroughs: a.breakthroughs + x.breakthroughs }),
-            { functions: 0, bytes: 0, breakthroughs: 0 }),
-          awaiting: waiting!.results[0],
-          contributors: accepted.filter((x) => x.public_profile).map(({ public_profile, ...x }) => x),
-        });
-      }
+          progress: winner ? { start: parse(m.start_stats), latest: parse(status === "ended" ? m.end_stats : winner.stats_json) } : null,
+          participants: Number(own(joined!.results)[0]?.n ?? 0),
+          agents_active: Number(own(working!.results)[0]?.n ?? 0),
+          accepted: { ...sums(1), breakthroughs: Number(total(1)?.breakthroughs ?? 0) },
+          awaiting: sums(0),
+          contributors: accepted.filter((x) => x.marathon_id === m.id && x.public_profile).slice(0, 100)
+            .map(({ marathon_id, public_profile, ...x }) => x),
+        };
+      });
       return { now: t, marathons };
     }),
   )

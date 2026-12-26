@@ -13,6 +13,7 @@ ALTER TABLE submissions ADD COLUMN marathon_id INTEGER;
 ALTER TABLE submissions ADD COLUMN breakthrough INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE attempts ADD COLUMN agent TEXT;
 
+CREATE INDEX claims_expiry ON claims (expires_at); -- so live counts never scan old leases
 CREATE INDEX claims_marathon ON claims (marathon_id) WHERE marathon_id IS NOT NULL;
 CREATE INDEX submissions_marathon ON submissions (marathon_id) WHERE marathon_id IS NOT NULL;
 CREATE INDEX submissions_accepted ON submissions (accepted_at) WHERE status = 'accepted';

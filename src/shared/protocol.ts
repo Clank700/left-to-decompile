@@ -172,4 +172,6 @@ export const reviewSchema = z.strictObject({
   decision: z.enum(["approve", "reject", "suspend"]),
   legal_basis: z.enum(["original", "open_licensed", "authorized"]).optional(),
   note: z.string().max(280).optional(),
+  /** The synced revision the reviewer looked at. Required to approve a project with art. */
+  revision: z.string().regex(/^[0-9a-f]{40}$/).optional(),
 });

@@ -58,7 +58,7 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
   const { results } = await query.all<Candidate>();
 
   const pulls = new Map<string, Pull | null>();
-  const compares = new Map<string, string>();
+  const compares = new Map<string, { status: string; ahead_by?: number }>();
   let accepted = 0;
 
   const lookup = async <T>(path: string) => {
@@ -72,7 +72,7 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
   /** How `head` relates to `base`: ahead, behind, identical or diverged. */
   const compare = async (repo: string, base: string, head: string) => {
     const path = `/repos/${repo}/compare/${base}...${head}`;
-    if (!compares.has(path)) compares.set(path, (await lookup<{ status: string }>(path))?.status ?? "unknown");
+    if (!compares.has(path)) compares.set(path, (await lookup<{ status: string; ahead_by?: number }>(path)) ?? { status: "unknown" });
     return compares.get(path)!;
   };
 
@@ -94,10 +94,14 @@ export async function reconcile(env: Env, projectId?: number, maxPulls = 8) {
     if (pr.base.repo.id !== c.repo_id || pr.base.ref !== c.default_branch) continue;
     if (pr.user?.id !== c.github_id || !pr.body?.includes(claimMarker(c.claim_id))) continue;
 
-    const inMatch = await compare(c.repo_full_name, pr.merge_commit_sha, c.match_revision);
+    const inMatch = (await compare(c.repo_full_name, pr.merge_commit_sha, c.match_revision)).status;
     if (inMatch !== "ahead" && inMatch !== "identical") continue;
     // The merge must be newer than the last revision that still showed it unmatched.
-    if ((await compare(c.repo_full_name, c.base_revision, pr.merge_commit_sha)) !== "ahead") continue;
+    if ((await compare(c.repo_full_name, c.base_revision, pr.merge_commit_sha)).status !== "ahead") continue;
+    // Anyone else's merge in the same window could be what matched the function. The window
+    // must be exactly this pull request: squashed (1 commit), rebased or merged.
+    const window = (await compare(c.repo_full_name, c.base_revision, c.match_revision)).ahead_by;
+    if (!pr.commits || ![1, pr.commits, pr.commits + 1].includes(window ?? 0)) continue;
     await accept(env.DB, c.id, "pr", c.user_id === c.maintainer_id);
     accepted++;
   }
@@ -113,7 +117,7 @@ export async function accept(db: D1Database, id: number, via: "pr" | "maintainer
         `UPDATE submissions SET status = 'accepted', accepted_via = ?2, self_accepted = ?3, accepted_at = ?4, updated_at = ?4,
            verification = CASE WHEN verification = 'none' THEN 'maintainer' ELSE verification END,
            -- A breakthrough: at least two other contributors had given up on this exact version.
-           breakthrough = (SELECT COUNT(DISTINCT a.user_id) >= 2 FROM attempts a
+           breakthrough = (SELECT COUNT(DISTINCT a.user_id) >= 2 FROM attempts a JOIN users u ON u.id = a.user_id AND u.github_id > 0
              WHERE a.project_id = submissions.project_id AND a.fid = submissions.fid AND a.user_id != submissions.user_id
                AND a.fingerprint = submissions.fingerprint AND a.outcome = 'failed' AND a.reason IN ('nonmatching','too_hard'))
          WHERE id = ?1 AND status IN ('reported','verified')`,

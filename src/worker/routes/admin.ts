@@ -31,11 +31,14 @@ export const adminRoutes = new Hono<Ctx>()
          -- Only art an admin has seen is shown; approving again picks up newer files.
          art_json = CASE WHEN ?1 = 'approved'
            THEN json_object('revision', last_revision, 'cover', art_cover, 'banner', art_banner) ELSE art_json END
-       WHERE slug = ?4`,
+       WHERE slug = ?4 AND (?1 != 'approved' OR last_revision IS ?5 OR (?5 IS NULL AND art_cover IS NULL AND art_banner IS NULL))`,
     )
-      .bind(status, req.legal_basis ?? null, req.note ?? null, slug)
+      .bind(status, req.legal_basis ?? null, req.note ?? null, slug, req.revision ?? null)
       .run();
-    if (!meta.changes) throw new ApiError(404, "unknown_project");
+    if (!meta.changes) {
+      if (!(await c.env.DB.prepare("SELECT 1 FROM projects WHERE slug = ?").bind(slug).first())) throw new ApiError(404, "unknown_project");
+      throw new ApiError(409, "changed_since_review", "The project synced again. Reload and review it once more.");
+    }
     await audit(c.env.DB, c.get("user").id, `project_${status}`, `${slug} ${req.legal_basis ?? ""}`);
     return c.json({ status });
   })
@@ -52,15 +55,14 @@ export const adminRoutes = new Hono<Ctx>()
     const ends = req.starts_at + MARATHON_SECONDS;
     if (req.vote_closes_at <= now() || req.vote_closes_at > req.starts_at)
       throw new ApiError(400, "invalid", "Voting must close in the future and no later than the start.");
-    const clash = await c.env.DB.prepare("SELECT 1 FROM marathons WHERE cancelled = 0 AND starts_at < ? AND ends_at > ?")
-      .bind(ends, req.starts_at)
-      .first();
-    if (clash) throw new ApiError(409, "overlap", "Another marathon already covers that time.");
     const id = await c.env.DB.prepare(
-      "INSERT INTO marathons (starts_at, ends_at, vote_closes_at, created_at) VALUES (?,?,?,?) RETURNING id",
+      `INSERT INTO marathons (starts_at, ends_at, vote_closes_at, created_at)
+       SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM marathons WHERE cancelled = 0 AND starts_at < ?2 AND ends_at > ?1)
+       RETURNING id`,
     )
       .bind(req.starts_at, ends, req.vote_closes_at, now())
       .first<number>("id");
+    if (id === null) throw new ApiError(409, "overlap", "Another marathon already covers that time.");
     await audit(c.env.DB, c.get("user").id, "marathon_created", String(id));
     return c.json({ id }, 201);
   })

@@ -113,12 +113,12 @@ describe("synchronisation", () => {
   });
 });
 
-function github(pr: Record<string, unknown>, compare = "ahead") {
+function github(pr: Record<string, unknown>, compare = "ahead", ahead_by = 1) {
   vi.stubGlobal("fetch", async (url: string) =>
-    Response.json(url.includes("/compare/") ? { status: compare } : pr));
+    Response.json(url.includes("/compare/") ? { status: compare, ahead_by } : pr));
 }
 const pull = (claimId: string, over: Record<string, unknown> = {}) => ({
-  merged: true, state: "closed", body: claimMarker(claimId), merge_commit_sha: "c".repeat(40),
+  merged: true, commits: 1, state: "closed", body: claimMarker(claimId), merge_commit_sha: "c".repeat(40),
   user: { id: alice.githubId }, base: { ref: "main", repo: { id: 99 } }, ...over,
 });
 
@@ -166,6 +166,15 @@ describe("verification and attribution", () => {
     github(pull(id, over), compare);
     await link(id);
     await merged();
+    expect(await credit()).toBe(0);
+  });
+
+  it("gives no automatic credit when other merges share the sync window", async () => {
+    const id = (await claim(alice, { count: 1 })).data.claim_id;
+    await submit(alice, id, [fn(1).id]);
+    github(pull(id), "ahead", 3);
+    await call("/api/agent/pr", { token: alice.agent, body: { claim_id: id, pr_number: 7 } });
+    await sync([fn(1, { matched: true })], { revision: "b".repeat(40), committed_at: 2000 });
     expect(await credit()).toBe(0);
   });
 
@@ -265,7 +274,7 @@ describe("review regressions", () => {
   it("gives no credit when the merge predates the last unmatched revision", async () => {
     const id = await reported();
     vi.stubGlobal("fetch", async (url: string) =>
-      Response.json(url.includes(`/compare/${"a".repeat(40)}...`) ? { status: "behind" } : url.includes("/compare/") ? { status: "ahead" } : pull(id)));
+      Response.json(url.includes(`/compare/${"a".repeat(40)}...`) ? { status: "behind" } : url.includes("/compare/") ? { status: "ahead", ahead_by: 1 } : pull(id)));
     await link(alice, id);
     await matched("d", 2000);
     expect(await credit()).toBe(0);

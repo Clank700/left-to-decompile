@@ -99,7 +99,7 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
   const tasks = results[1]!.results;
   if (tasks.length === 0) {
     // The row stays, already expired, so empty requests still count against the daily limit.
-    await db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(t, id).run();
+    await db.prepare("UPDATE claims SET expires_at = ?, marathon_id = NULL WHERE id = ?").bind(t, id).run();
     return null;
   }
   return { claim_id: id, expires_at: expires, lease_seconds: LIMITS.leaseSeconds, tasks };

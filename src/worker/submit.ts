@@ -110,7 +110,7 @@ export async function linkPr(db: D1Database, claim: ClaimRow, pr: number) {
   const { meta } = await db
     .prepare(
       `UPDATE submissions SET pr_number = ?, updated_at = ?
-       WHERE project_id = ? AND status IN ('reported','verified') AND (status = 'reported' OR pr_number IS NULL)
+       WHERE project_id = ? AND status IN ('reported','verified') AND pr_number IS NULL
          AND claim_id = ? AND user_id = ?`,
     )
     .bind(pr, now(), claim.project_id, claim.id, claim.user_id)

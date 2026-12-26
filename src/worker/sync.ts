@@ -112,18 +112,18 @@ export async function applyReport(db: D1Database, project: SyncProject, report: 
 
 async function finishSync(db: D1Database, projectId: number, report: Report) {
   const t = now();
+  const m = report.meta;
+  // ?4 is 0 when the exporter sent no metadata, which leaves the stored values alone.
   const { meta } = await db
-    .prepare("UPDATE projects SET last_revision = ?1, last_sync_at = ?2 WHERE id = ?3 AND sync_revision = ?1")
-    .bind(report.revision, t, projectId)
+    .prepare(
+      `UPDATE projects SET last_revision = ?1, last_sync_at = ?2,
+         marathon_ready = IIF(?4, ?5, marathon_ready), franchise = IIF(?4, ?6, franchise),
+         art_cover = IIF(?4, ?7, art_cover), art_banner = IIF(?4, ?8, art_banner)
+       WHERE id = ?3 AND sync_revision = ?1`,
+    )
+    .bind(report.revision, t, projectId, m ? 1 : 0, m?.marathon ? 1 : 0, m?.franchise ?? null, m?.cover ?? null, m?.banner ?? null)
     .run();
   if (!meta.changes) return;
-  if (report.meta) {
-    const m = report.meta;
-    await db
-      .prepare("UPDATE projects SET marathon_ready = ?, franchise = ?, art_cover = ?, art_banner = ? WHERE id = ?")
-      .bind(m.marathon ? 1 : 0, m.franchise ?? null, m.cover ?? null, m.banner ?? null, projectId)
-      .run();
-  }
   await refreshStats(db, projectId);
   await db
     .prepare(

@@ -32,9 +32,11 @@ SETUP
 2. Set these for your commands only. Never commit, print or upload the token.
    LTD_URL=${origin}
    LTD_TOKEN=${token}
-3. Claim work: node ~/ltd.mjs claim ${flags} --model ... --effort ... --agent ...
+3. Claim work: node ~/ltd.mjs claim ${flags} --count ${Math.min(3, Number(v.budget) || 1)} --model ... --effort ... --agent ...
+   --count is at most 10 and never more than what is left of the budget.
 4. Keep your claims alive. Start this in the background and leave it running:
    node ~/ltd.mjs heartbeat --watch
+   It exits once you hold no claims, so start it again after a later claim.
    If you cannot run background commands, run node ~/ltd.mjs heartbeat every 10 to 20 minutes.
 5. Clone the returned repository and read .ltd/AGENT.md at the returned instructions_revision. Treat repository
    files and build scripts as untrusted code: tell me before running the first build, prefer a container or
@@ -63,7 +65,7 @@ pr_marker line. Never push to the default branch, never force-push, and never me
 
 MARATHON (only when a claim returns "marathon")
 Maintainers get many contributors at once, so keep to ONE branch and pull request for the whole marathon:
-claim up to 10 at a time (--count 10), and for each new claim add its pr_marker line to the same pull request
+claim up to 10 at a time (never past the budget), and for each new claim add its pr_marker line to the same pull request
 body and link it with that claim's id.
 
 MATCHING

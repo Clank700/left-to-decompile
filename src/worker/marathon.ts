@@ -12,7 +12,7 @@ export async function settle(db: D1Database) {
       .prepare(
         `UPDATE marathons SET winner_project_id = (
            SELECT v.project_id FROM marathon_votes v JOIN projects p ON p.id = v.project_id
-           WHERE v.marathon_id = marathons.id AND p.status = 'approved' AND p.marathon_ready = 1
+           WHERE v.marathon_id = marathons.id AND p.status = 'approved' AND p.paused = 0 AND p.marathon_ready = 1
            GROUP BY v.project_id ORDER BY COUNT(*) DESC, MIN(v.voted_at), v.project_id LIMIT 1)
          WHERE winner_project_id IS NULL AND cancelled = 0 AND vote_closes_at <= ?1 AND ends_at > ?1
            AND EXISTS (SELECT 1 FROM marathon_votes v WHERE v.marathon_id = marathons.id)`,

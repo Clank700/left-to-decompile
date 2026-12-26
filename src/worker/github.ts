@@ -33,6 +33,7 @@ export interface Pull {
   merged: boolean;
   state: "open" | "closed";
   body: string | null;
+  commits?: number;
   merge_commit_sha: string | null;
   user: { id: number } | null;
   base: { ref: string; repo: { id: number } };

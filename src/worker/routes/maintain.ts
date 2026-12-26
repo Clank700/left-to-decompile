@@ -11,7 +11,7 @@ import {
 } from "../../shared/protocol";
 import { githubToken, requireUser, sessionCookie } from "../auth";
 import { gh, type Repo } from "../github";
-import { rejectSubmission } from "../submit";
+import { rejectSubmissions } from "../submit";
 import { refreshStats, type ProjectStats } from "../sync";
 import { ApiError, audit, body, now, type Ctx } from "../util";
 import { accept, reconcile } from "../verify";
@@ -158,16 +158,16 @@ export const maintainRoutes = new Hono<Ctx>()
     const p = await owned(c);
     const { decision } = await body(c, decisionSchema);
     const s = await c.env.DB.prepare(
-      "SELECT id, user_id FROM submissions WHERE id = ? AND project_id = ? AND status IN ('reported','verified')",
+      "SELECT id FROM submissions WHERE id = ? AND project_id = ? AND status IN ('reported','verified')",
     )
       .bind(Number(c.req.param("id")), p.id)
-      .first<{ id: number; user_id: number }>();
+      .first<{ id: number }>();
     if (!s) throw new ApiError(404, "unknown_submission");
-    if (decision === "reject") await rejectSubmission(c.env.DB, s.id);
+    if (decision === "reject") await rejectSubmissions(c.env.DB, [s.id]);
     else {
       if (p.status !== "approved") throw new ApiError(409, "not_approved");
       await adminRepo(c, p.repo_full_name, p.repo_id);
-      await accept(c.env.DB, s.id, "maintainer", s.user_id === c.get("user").id);
+      await accept(c.env.DB, [s.id], "maintainer");
       await refreshStats(c.env.DB, p.id);
     }
     await audit(c.env.DB, c.get("user").id, `submission_${decision}`, `${p.slug} ${s.id}`);

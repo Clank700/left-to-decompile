@@ -135,17 +135,19 @@ export async function expireSubmissions(db: D1Database) {
   ]);
 }
 
-/** Reject a live submission and, if nothing upstream matched it, reopen the task. */
-export async function rejectSubmission(db: D1Database, id: number) {
-  const t = now();
+/** Reject live submissions and, if nothing upstream matched them, reopen the tasks. */
+export async function rejectSubmissions(db: D1Database, ids: number[]) {
+  const t = now(), list = JSON.stringify(ids);
   await db.batch([
     db
       .prepare(
         `UPDATE tasks SET state = 'open' WHERE state = 'submitted' AND (project_id, fid) IN
-           (SELECT project_id, fid FROM submissions WHERE id = ? AND status IN ('reported','verified'))`,
+           (SELECT project_id, fid FROM submissions
+            WHERE id IN (SELECT value FROM json_each(?)) AND status IN ('reported','verified'))`,
       )
-      .bind(id),
-    db.prepare("UPDATE submissions SET status = 'rejected', updated_at = ? WHERE id = ? AND status IN ('reported','verified')")
-      .bind(t, id),
+      .bind(list),
+    db.prepare(`UPDATE submissions SET status = 'rejected', updated_at = ?
+                WHERE id IN (SELECT value FROM json_each(?)) AND status IN ('reported','verified')`)
+      .bind(t, list),
   ]);
 }

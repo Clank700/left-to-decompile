@@ -140,6 +140,20 @@ describe("verification and attribution", () => {
     expect((await claim(bob)).data.claim_id).toBeNull();
   });
 
+  it("credits a whole large pull request at once", async () => {
+    await sync(many(60));
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const c = await claim(alice, { count: 10 });
+      await submit(alice, c.data.claim_id, c.data.tasks.map((t: any) => t.id));
+      ids.push(c.data.claim_id);
+    }
+    github(pull("", { body: ids.map(claimMarker).join("\n") }));
+    for (const id of ids) await link(id);
+    await sync(many(60).map((f) => ({ ...f, matched: true })), { revision: "d".repeat(40), committed_at: 2000 });
+    expect(await credit()).toBe(60);
+  });
+
   it("credits once when the report and merged PR agree", async () => {
     const id = await submitted();
     github(pull(id));
@@ -448,7 +462,7 @@ describe("community features", () => {
     const c = (await call("/api/agent/claim", { token: owner.agent, body: { tiers: [1, 2, 3] } })).data;
     await call("/api/agent/submit", { token: owner.agent, body: { claim_id: c.claim_id, results: [{ id: fn(1).id, outcome: "matched" }] } });
     const s = await env.DB.prepare("SELECT id FROM submissions").first<number>("id");
-    await accept(env.DB, s!, "maintainer", true);
+    await accept(env.DB, [s!], "maintainer");
     clearMemo();
     const board = await call("/api/leaderboard?category=breakthroughs&window=24h");
     expect(board.data.leaderboard).toMatchObject([{ login: owner.login, breakthroughs: 1 }]);

@@ -98,4 +98,4 @@ export interface Project {
 }
 export type Listed = Project & { history: Point[] };
 export interface Tier { tier: number; name: string; max_bytes: number | null; recommendation: string }
-export interface Meta { intake: string; signin: boolean; terms: { version: string; text: string }; tiers: Tier[] }
+export interface Meta { intake: string; signin: boolean; terms: { version: string; text: string }; tiers: Tier[]; platforms: Record<string, string[]> }

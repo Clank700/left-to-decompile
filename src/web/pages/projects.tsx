@@ -164,7 +164,7 @@ export function ProjectPage({ slug }: { slug: string }) {
           <div className="row">
             {p.paused ? <p>Paused. No new work is handed out right now.</p> : <Link className="button" href={`/contribute?project=${p.slug}`}>Help with this game</Link>}
             <FollowButton kind="project" value={p.slug} name={p.name} />
-            <FollowButton kind="console" value={p.platform} name={`all ${p.platform} games`} text={`All ${p.platform}`} />
+            {p.platform !== "Other" && <FollowButton kind="console" value={p.platform} name={`all ${p.platform} games`} text={`All ${p.platform}`} />}
             {p.franchise && <FollowButton kind="franchise" value={p.franchise} name={`all ${p.franchise} games`} text={`All ${p.franchise}`} />}
             <Repo name={p.repo_full_name} />
           </div>

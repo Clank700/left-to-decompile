@@ -228,13 +228,18 @@ describe("authorisation", () => {
   });
 
   it("registers a project only for a repository administrator", async () => {
-    const body = { repo: "owner/new", slug: "new-one", name: "N", summary: "s", target: "v1", platform: "x", arch: "y", compiler: "z", accept_terms: "2026-12-26" };
+    const body = { repo: "owner/new", slug: "new-one", name: "N", summary: "s", target: "v1", platform: "Game Boy Advance", arch: "y", compiler: "z", accept_terms: "2026-12-26" };
     const repo = (admin: boolean) => vi.stubGlobal("fetch", async () =>
       Response.json({ id: 5, full_name: "owner/new", private: false, default_branch: "main", pushed_at: new Date().toISOString(), permissions: { admin } }));
     repo(false);
     expect((await call("/api/maintain/projects", { cookie: alice.cookie, body })).status).toBe(403);
     repo(true);
     expect((await call("/api/maintain/projects", { cookie: alice.cookie, body: { ...body, accept_terms: "old" } })).status).toBe(400);
+    expect((await call("/api/maintain/projects", { cookie: alice.cookie, body: { ...body, platform: "GBA" } })).status).toBe(400);
+    const { platforms } = (await call("/api/meta")).data as { platforms: Record<string, string[]> };
+    const names = Object.values(platforms).flat();
+    expect(names).toEqual(expect.arrayContaining(["Game Boy Advance", "Other"]));
+    expect(new Set(names).size).toBe(names.length);
     expect((await call("/api/maintain/projects", { cookie: alice.cookie, body })).status).toBe(201);
   });
 });

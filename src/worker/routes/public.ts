@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { LIMITS, TERMS_TEXT, TERMS_VERSION, TIER_MAX_BYTES, TIER_NAMES, TIER_VERSION, WINDOWS } from "../../shared/protocol";
+import { LIMITS, PLATFORMS, TERMS_TEXT, TERMS_VERSION, TIER_MAX_BYTES, TIER_NAMES, TIER_VERSION, WINDOWS } from "../../shared/protocol";
 import { settle } from "../marathon";
 import type { ProjectStats } from "../sync";
 import { ApiError, now, type Ctx } from "../util";
@@ -132,6 +132,7 @@ export const publicRoutes = new Hono<Ctx>()
       intake: (await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'intake'").first<string>("value")) ?? "open",
       signin: Boolean(c.env.GITHUB_CLIENT_ID),
       terms: { version: TERMS_VERSION, text: TERMS_TEXT },
+      platforms: PLATFORMS,
       tier_version: TIER_VERSION,
       tiers: TIER_NAMES.map((name, i) => ({
         tier: i + 1,

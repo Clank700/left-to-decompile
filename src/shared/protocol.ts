@@ -12,6 +12,20 @@ export const TIER_VERSION = 1;
 export const TIER_MAX_BYTES = [32, 96, 256, 640, 1536] as const;
 export const TIER_NAMES = ["Straightforward", "Routine", "Intermediate", "Advanced", "Expert", "Research-level"] as const;
 
+/** What a new project may choose as its platform, grouped for the form. Older rows may hold other values. */
+export const PLATFORMS = {
+  Nintendo: ["NES", "Super Nintendo", "Virtual Boy", "Nintendo 64", "GameCube", "Wii", "Wii U", "Nintendo Switch", "Nintendo Switch 2",
+    "Game Boy", "Game Boy Color", "Game Boy Advance", "Nintendo DS", "Nintendo 3DS"],
+  PlayStation: ["PlayStation", "PlayStation 2", "PlayStation 3", "PlayStation 4", "PlayStation 5", "PlayStation Portable", "PlayStation Vita"],
+  Xbox: ["Xbox", "Xbox 360", "Xbox One", "Xbox Series X/S"],
+  Sega: ["Master System", "Game Gear", "Mega Drive / Genesis", "Sega CD", "Sega 32X", "Sega Saturn", "Dreamcast"],
+  "Other consoles": ["Atari 2600", "Atari 5200", "Atari 7800", "Atari Lynx", "Atari Jaguar", "ColecoVision", "Intellivision",
+    "PC Engine / TurboGrafx-16", "Neo Geo", "Neo Geo Pocket", "WonderSwan", "3DO", "Philips CD-i", "N-Gage"],
+  "Computers and phones": ["Windows PC", "DOS", "Linux", "Mac", "Amiga", "Atari ST", "Commodore 64", "ZX Spectrum", "Amstrad CPC",
+    "MSX", "Apple II", "PC-98", "X68000", "FM Towns", "Android", "iOS", "Java ME"],
+  "Everything else": ["Arcade", "Other"],
+} as const;
+
 export function tierForSize(size: number): number {
   const i = TIER_MAX_BYTES.findIndex((max) => size <= max);
   return i === -1 ? 6 : i + 1;
@@ -148,7 +162,7 @@ export const registerSchema = z.strictObject({
   name: line(60),
   summary: line(280),
   target: z.string().regex(/^[A-Za-z0-9._-]{1,48}$/),
-  platform: line(40),
+  platform: z.enum(Object.values(PLATFORMS).flat()),
   arch: line(40),
   compiler: line(60),
   accept_terms: z.literal(TERMS_VERSION),

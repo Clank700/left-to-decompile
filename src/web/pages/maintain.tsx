@@ -157,7 +157,6 @@ function Register({ meta, reload }: { meta?: Meta; reload: () => Promise<void> }
     ["name", "Project name", ""],
     ["slug", "Short ID for its address", "my-project"],
     ["summary", "One-line summary", ""],
-    ["platform", "Platform", ""],
     ["target", "Target or game version", "us-1.0"],
     ["arch", "CPU architecture", "mips"],
     ["compiler", "Compiler", ""],
@@ -167,7 +166,14 @@ function Register({ meta, reload }: { meta?: Meta; reload: () => Promise<void> }
       const { accept, ...v } = formData(e);
       void run(async () => { await api("/api/maintain/projects", { ...v, accept_terms: accept }); await reload(); });
     }}>
-      <div className="fields">{fields.map(([name, label, hint]) => <label key={name}>{label}<input name={name} placeholder={hint} required autoComplete="off" /></label>)}</div>
+      <div className="fields">{fields.map(([name, label, hint]) => <label key={name}>{label}<input name={name} placeholder={hint} required autoComplete="off" /></label>)}
+        <label>Platform
+          <select name="platform" required defaultValue="" disabled={!meta}>
+            <option value="" disabled>Choose one</option>
+            {Object.entries(meta?.platforms ?? {}).map(([group, names]) => <optgroup key={group} label={group}>{names.map((n) => <option key={n}>{n}</option>)}</optgroup>)}
+          </select>
+        </label>
+      </div>
       <fieldset className="policy">
         <legend>AI-assisted contribution policy</legend>
         {meta ? <p>{meta.terms.text}</p> : <p className="muted">Loading the policy</p>}

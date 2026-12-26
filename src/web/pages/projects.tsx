@@ -5,7 +5,7 @@ import { Days, Progress, shortDay, type Reading } from "../charts";
 import { Art } from "../art";
 import { Field } from "../field";
 import { FollowButton, isFollowed, useSession } from "../session";
-import { ago, bytes, Contributors, Figure, Load, num, percent, plural, Repo, Table, tally, useQuery, User, useTitle, when } from "../ui";
+import { ago, BASIS, bytes, Contributors, CopyMail, Figure, Load, Mail, num, OnX, percent, plural, removal, Repo, Table, tally, useQuery, User, useTitle, when } from "../ui";
 
 const levels = (history: Point[]): Reading[] =>
   history.map((h) => ({
@@ -220,7 +220,7 @@ export function ProjectPage({ slug }: { slug: string }) {
                   <dt>Platform</dt><dd>{p.platform}, {p.arch}</dd>
                   <dt>Compiler</dt><dd>{p.compiler}</dd>
                   <dt>Maintainer</dt><dd><User login={p.maintainer} /></dd>
-                  <dt>Listed as</dt><dd>{{ original: "original work", open_licensed: "openly licensed", authorized: "authorised by the rights holder" }[p.legal_basis ?? ""] ?? "–"}</dd>
+                  <dt>Listed as</dt><dd>{BASIS[p.legal_basis ?? ""] ?? "–"}{p.legal_basis === "community" && <small className="muted basis">Volunteers rebuild this game without the rights holder’s permission. This site only coordinates the work and hosts none of its code and no game files.</small>}</dd>
                   <dt>Last sync</dt><dd>{p.last_sync_at ? <time title={when(p.last_sync_at)}>{ago(p.last_sync_at)}</time> : "never"}</dd>
                 </dl>
               </section>
@@ -233,6 +233,12 @@ export function ProjectPage({ slug }: { slug: string }) {
           </>
         )}
       </Load>
+      <section className="card removal" aria-labelledby="removal">
+        <h2 id="removal">Should this game not be here?</h2>
+        <p>Tell us and we take it down. You don’t need an account or a reason, and we act on every request.</p>
+        <div className="row"><a className="button quiet" href={removal(p.name, p.slug)}>Ask us to remove this game</a><Mail subject={`Please remove ${p.name} from Left to Decompile`} /><CopyMail /><OnX /></div>
+        <p className="muted">Do you maintain it? <Link href="/maintain">Remove it yourself</Link>, at once.</p>
+      </section>
     </section>
   );
 }

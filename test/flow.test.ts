@@ -5,7 +5,7 @@ import { expireSubmissions } from "../src/worker/submit";
 import { applyReport } from "../src/worker/sync";
 import { b64url } from "../src/worker/util";
 import { accept, claimMarker, reconcile } from "../src/worker/verify";
-import { call, env, fn, hex, project, report, reset, user, type TestUser } from "./helpers";
+import { call, env, fn, hex, project, report, reset, REV, user, type TestUser } from "./helpers";
 
 let maintainer: TestUser, alice: TestUser, bob: TestUser;
 let p: Awaited<ReturnType<typeof project>>;
@@ -258,7 +258,7 @@ describe("authorisation", () => {
   });
 
   it("registers a project only for a repository administrator", async () => {
-    const body = { repo: "owner/new", slug: "new-one", name: "N", summary: "s", target: "v1", platform: "Game Boy Advance", arch: "y", compiler: "z", accept_terms: "2026-12-26" };
+    const body = { repo: "owner/new", slug: "new-one", name: "N", summary: "s", target: "v1", platform: "Game Boy Advance", arch: "y", compiler: "z", basis: "community", accept_terms: "2026-12-26" };
     const repo = (admin: boolean) => vi.stubGlobal("fetch", async () =>
       Response.json({ id: 5, full_name: "owner/new", private: false, default_branch: "main", pushed_at: new Date().toISOString(), permissions: { admin } }));
     repo(false);
@@ -270,7 +270,72 @@ describe("authorisation", () => {
     const names = Object.values(platforms).flat();
     expect(names).toEqual(expect.arrayContaining(["Game Boy Advance", "Other"]));
     expect(new Set(names).size).toBe(names.length);
+    expect((await call("/api/maintain/projects", { cookie: alice.cookie, body: { ...body, basis: "borrowed" } })).status).toBe(400);
     expect((await call("/api/maintain/projects", { cookie: alice.cookie, body })).status).toBe(201);
+    expect((await call("/api/maintain/projects", { cookie: alice.cookie })).data.projects).toMatchObject([{ slug: body.slug, status: "draft" }]);
+  });
+
+  it("offers only public repositories the maintainer administers", async () => {
+    const repo = (full_name: string, over: object = {}) => ({ full_name, private: false, fork: false, description: null, permissions: { admin: true }, ...over });
+    vi.stubGlobal("fetch", async () => Response.json([repo("a/yes", { topics: ["n64"] }), repo("a/pushonly", { permissions: { admin: false } }), repo("a/secret", { private: true }), repo("a/old", { archived: true })]));
+    expect((await call("/api/maintain/repos", { cookie: alice.cookie })).data).toEqual({ repos: [{ name: "a/yes", description: null, topics: ["n64"], fork: false }] });
+    expect((await call("/api/maintain/repos")).status).toBe(401);
+  });
+});
+
+describe("joining and leaving", () => {
+  const setup = () => call(`/api/maintain/projects/${p.slug}/setup`, { cookie: maintainer.cookie });
+  const listed = async () => { clearMemo(); return (await call("/api/projects")).data.projects.length; };
+
+  it("follows the setup from pull request to first run", async () => {
+    let answers: Record<string, unknown> = { pulls: [] };
+    vi.stubGlobal("fetch", async (url: string) => {
+      const hit = Object.keys(answers).find((k) => String(url).includes(k));
+      return hit ? Response.json(answers[hit]) : new Response("", { status: 404 });
+    });
+    expect((await setup()).data).toMatchObject({ merged: false, pull: null, synced: false });
+    answers = { pulls: [{ number: 4 }] };
+    expect((await setup()).data).toMatchObject({ merged: false, pull: 4 });
+    const manifest = (slug: string) => ({ content: btoa(`[project]\nslug = "${slug}"\ntarget = "v1"\n`).replace(/(.{20})/g, "$1\n") });
+    answers = { "manifest.toml": manifest("wrong") };
+    expect((await setup()).data).toMatchObject({ merged: true, problem: "slug", run: null });
+    answers = { "manifest.toml": manifest(p.slug), "ltd.yml/runs": { workflow_runs: [{ id: 9, status: "completed", conclusion: "failure" }] } };
+    expect((await setup()).data).toMatchObject({ merged: true, problem: null, run: { id: 9, conclusion: "failure" } });
+    await sync(many(1));
+    expect((await setup()).data).toMatchObject({ synced: true, merged: true });
+    expect((await call(`/api/maintain/projects/${p.slug}/setup`, { cookie: alice.cookie })).status).toBe(404);
+  });
+
+  it("lets a maintainer remove a project at once and bring it back for review", async () => {
+    await sync(many(3));
+    const c = await claim(alice, { count: 1 });
+    const path = `/api/maintain/projects/${p.slug}`;
+    expect(await listed()).toBe(1);
+    expect((await call(`${path}/remove`, { cookie: bob.cookie, body: {} })).status).toBe(404);
+    expect((await call(`${path}/remove`, { cookie: maintainer.cookie, body: {} })).status).toBe(200);
+    // No waiting for the memo in this isolate.
+    expect((await call("/api/projects")).data.projects.length).toBe(0);
+    expect((await call(`/api/projects/${p.slug}`)).status).toBe(404);
+    expect((await claim(bob)).data.tasks?.length ?? 0).toBe(0);
+    expect((await submit(alice, c.data.claim_id, [c.data.tasks[0].id])).data.results[0].status).toBe("not_held");
+    expect((await sync(many(3))).status).toBeGreaterThanOrEqual(400);
+    // An admin cannot put it back against the maintainer's wish.
+    expect((await call(`/api/admin/projects/${p.slug}`, { cookie: maintainer.cookie, body: { decision: "approve", legal_basis: "community", revision: REV } })).status).toBe(409);
+    vi.stubGlobal("fetch", async () => Response.json({ id: 99, private: false, permissions: { admin: true } }));
+    expect((await call(`${path}/restore`, { cookie: maintainer.cookie, body: {} })).status).toBe(200);
+    expect(await listed()).toBe(0);
+    expect((await call(`/api/admin/projects/${p.slug}`, { cookie: maintainer.cookie, body: { decision: "approve", legal_basis: "community", revision: REV } })).status).toBe(200);
+    clearMemo();
+    expect((await call("/api/projects")).data.projects[0].legal_basis).toBe("community");
+  });
+
+  it("delists in one step, and the maintainer cannot undo that", async () => {
+    await sync(many(1));
+    await claim(alice);
+    expect((await call(`/api/admin/projects/${p.slug}`, { cookie: maintainer.cookie, body: { decision: "suspend" } })).status).toBe(200);
+    expect(await listed()).toBe(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM claims WHERE expires_at > unixepoch()").first("n")).toBe(0);
+    for (const step of ["remove", "restore"]) expect((await call(`/api/maintain/projects/${p.slug}/${step}`, { cookie: maintainer.cookie, body: {} })).status).toBe(409);
   });
 });
 

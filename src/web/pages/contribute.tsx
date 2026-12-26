@@ -6,16 +6,16 @@ import { feel } from "../feel";
 import { instruction } from "../instruction";
 import { useRun } from "../run";
 import { isFollowed, useSession } from "../session";
-import { copyText, Load, marathonPhase, num, percent, plural, signInHere, Table, useAction, useTitle, when } from "../ui";
+import { copyText, GitHubMark, Load, marathonPhase, num, percent, plural, Readable, signInHere, Table, useAction, useTitle, when } from "../ui";
 
 const RunPanel = lazy(() => import("../run-panel"));
-interface Message { text: string; copied: boolean }
+interface Message { text: string; token: string; copied: boolean }
 
 export function SignIn({ meta }: { meta?: Meta }) {
   if (meta && !meta.signin) return <p className="notice bad">GitHub sign-in is not configured on this deployment yet.</p>;
   return (
     <div className="signin">
-      <a className="button large" href="/auth/login" onClick={(e) => { e.preventDefault(); signInHere(); }}>Sign in with GitHub</a>
+      <a className="button large" href="/auth/login" onClick={(e) => { e.preventDefault(); signInHere(); }}><GitHubMark />Sign in with GitHub</a>
       <p className="muted">No new password. We ask GitHub for nothing beyond your public profile.</p>
     </div>
   );
@@ -78,6 +78,9 @@ function Generate({ meta, me, done }: { meta?: Meta; me: Me; done: (m: Message) 
         const missing = scope === "pick" && !chosen.length ? "Pick at least one game first." : scope === "followed" && !mine.length ? "Follow a game first, or choose another option." : undefined;
         const hardest = meta?.tiers[Math.max(...tiers) - 1];
         const names = mine.map((p) => p.name);
+        // One game chosen: the key opens only that one. A running marathon needs one that works for its game.
+        const only = scope === "pick" && chosen.length === 1 && pulse && !marathon ? chosen[0] : undefined;
+        const write = (token: string) => instruction(location.origin, token, { projects: scope === "pick" ? chosen : undefined, followed: scope === "followed", tiers: [...tiers].sort(), budget: stop, only });
         const scopes: [Scope, string, string][] = [
           ["any", "Anywhere I’m needed", "We pick a project that has work."],
           ["followed", "My followed games", mine.length ? `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}` : "You don’t follow any yet."],
@@ -91,12 +94,12 @@ function Generate({ meta, me, done }: { meta?: Meta; me: Me; done: (m: Message) 
               if (missing) return;
               void run(async () => {
                 try { localStorage.setItem(KEY, JSON.stringify({ scope, picked: chosen, tiers, stop })); } catch { /* private mode */ }
-                const { token } = await api<{ token: string }>("/api/me/tokens", { label: "agent", days: 7 });
-                const text = instruction(location.origin, token, { projects: scope === "pick" ? chosen : undefined, followed: scope === "followed", tiers: [...tiers].sort(), budget: stop });
+                const { token } = await api<{ token: string }>("/api/me/tokens", { label: "agent", days: 7, project: only });
+                const text = write(token);
                 const copied = await copyText(text);
                 feel.press();
                 start(stop);
-                done({ text, copied });
+                done({ text, token, copied });
               });
             }}>
               <fieldset>
@@ -141,6 +144,13 @@ function Generate({ meta, me, done }: { meta?: Meta; me: Me; done: (m: Message) 
               </div>
             </form>
             {message}
+            <section className="given">
+              <h2>What your AI will read</h2>
+              <p>This is the whole message, and it changes with your choices above. Only the token is missing: a private key made when you press the button, so your AI can take pieces and report back in your name for 7 days{only && ", for this one game only"}.</p>
+              <p>It starts with safety rules, so your AI treats what it finds in a game’s repository with suspicion. That lowers the risk of a bad repository, but can’t rule it out. Keep an eye on what your AI asks you.</p>
+              <div className="copy"><Readable text={write("(added when you press the button)")} /></div>
+              <p className="muted">It also downloads <a href="/cli/ltd.mjs">our small tool</a>, can look up <Link href="/docs">the rules</Link>, and reads the instructions in the game’s own repository.</p>
+            </section>
           </>
         );
       }}

@@ -63,7 +63,33 @@ export const Figure = ({ value, label }: { value: ReactNode; label: ReactNode })
 export const User = ({ login }: { login: string | null }) =>
   login ? <Link href={`/u/${login}`}>{login}</Link> : <span className="muted">private</span>;
 
-export const Repo = ({ name }: { name: string }) => <a href={`https://github.com/${name}`} rel="noreferrer">{name}</a>;
+/** Every way to GitHub carries its mark. */
+export const GitHubMark = () => (
+  <svg className="github" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" />
+  </svg>
+);
+export const GitHub = ({ href, className = "", newTab, children }: { href: string; className?: string; newTab?: boolean; children: ReactNode }) => (
+  <a className={`on-github ${className}`} href={href} rel="noreferrer" target={newTab ? "_blank" : undefined}><GitHubMark /><span>{children}</span></a>
+);
+export const Repo = ({ name }: { name: string }) => <GitHub href={`https://github.com/${name}`}>{name}</GitHub>;
+
+/** What a project is listed as. Shown to everyone, so it has to be plain. */
+export const BASIS: Record<string, string> = {
+  original: "Original work", open_licensed: "Openly licensed", authorized: "Authorised by the rights holder", community: "Community decompilation",
+};
+
+/* The only two ways to reach the operator. */
+const CONTACT = "silt-chaffing-clay@duck.com";
+export const mailto = (subject: string, body = "") => `mailto:${CONTACT}?subject=${encodeURIComponent(subject)}${body && `&body=${encodeURIComponent(body)}`}`;
+export const Mail = ({ subject = "Left to Decompile" }: { subject?: string }) => <a href={mailto(subject)}>{CONTACT}</a>;
+export const OnX = () => <a href="https://x.com/Unlinked_Dev" rel="noreferrer">@Unlinked_Dev on X</a>;
+export function CopyMail() {
+  const [done, set] = useState(false);
+  return <button type="button" className="quiet" onClick={() => void copyText(CONTACT).then(set)}><span role="status">{done ? "Copied" : "Copy address"}</span></button>;
+}
+export const removal = (name = "a game", slug?: string) =>
+  mailto(`Please remove ${name} from Left to Decompile`, `${slug ? `Please remove ${location.origin}/projects/${slug}` : "The game to remove: "}\n\nWho I am (optional, for example the rights holder or maintainer): \n`);
 
 /** Contributors as a list, not a table: a long name wraps and the numbers stay in view on a phone. */
 export const Contributors = ({ people, empty }: { people: { login: string; functions: number; bytes: number; breakthroughs?: number }[]; empty: ReactNode }) =>
@@ -90,15 +116,38 @@ export const Status = ({ value }: { value: string }) => {
 
 export const copyText = (text: string) => navigator.clipboard.writeText(text).then(() => true, () => false);
 
-export function Copy({ text, label = "Copy", copied = false }: { text: string; label?: string; copied?: boolean }) {
+const HIDDEN = "ltd_••••••••••••";
+
+/** Text an AI is given, in full. A token in it stays hidden until asked for, but copying by hand still takes the real one. */
+export function Readable({ text, secret, open = false }: { text: string; secret?: string; open?: boolean }) {
+  const lines = text.split("\n").length, long = lines > 18;
+  const [all, setAll] = useState(false), [bare, setBare] = useState(false);
+  const show = bare || open;
+  return (
+    <>
+      <pre className={long && !all && !open ? "cut" : undefined} onCopy={(e) => {
+        const picked = getSelection()?.toString();
+        if (secret && !show && picked?.includes(HIDDEN)) { e.preventDefault(); e.clipboardData.setData("text/plain", picked.replaceAll(HIDDEN, secret)); }
+      }}>{secret && !show ? text.replaceAll(secret, HIDDEN) : text}</pre>
+      {!open && (long || secret) && (
+        <p className="row">
+          {long && <button type="button" className="quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : `Read all ${lines} lines`}</button>}
+          {secret && <button type="button" className="quiet" aria-pressed={bare} onClick={() => setBare(!bare)}>{bare ? "Hide token" : "Show token"}</button>}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function Copy({ text, secret, label = "Copy", copied = false }: { text: string; secret?: string; label?: string; copied?: boolean }) {
   const [done, set] = useState(copied);
   const [failed, setFailed] = useState(false);
   useEffect(() => set(copied), [text, copied]);
   return (
     <div className="copy">
-      <pre tabIndex={0}>{text}</pre>
+      <Readable text={text} secret={secret} open={failed} />
       <button type="button" onClick={() => void copyText(text).then((ok) => { if (ok) feel.press(); set(ok); setFailed(!ok); })}>{done ? "Copied" : label}</button>
-      <span role="status" className={failed ? "bad" : "sr"}>{failed ? "Your browser blocked copying. Select the text instead." : done ? "Copied" : ""}</span>
+      <span role="status" className={failed ? "bad" : "sr"}>{failed ? "Your browser blocked copying. Select the text above instead." : done ? "Copied" : ""}</span>
     </div>
   );
 }

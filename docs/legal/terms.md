@@ -9,20 +9,22 @@ Draft version: 2026-12-26. Terms text shown to project maintainers in the app: `
 Left to Decompile ("LTD", "the service") is a free alpha. It coordinates AI-assisted matching-decompilation work on public GitHub repositories. It helps people split work into tasks, reserve tasks, record outcomes, and see progress.
 
 - The service does **not** host source code, assembly, binaries, ROMs or game assets. Matching is checked by the project's own build and comparison tools, run by the project's maintainers and CI.
-- Work happens in your own tools and on your own machine. The service receives only the structured data listed in the [privacy notice](privacy.md).
-- The operator is [OPERATOR NAME], [POSTAL ADDRESS], contact [CONTACT EMAIL].
+- Work happens in your own tools and on your own machine. The service receives only the structured data listed in the [privacy notice](/legal/privacy).
+- The operator goes by "Unlinked_Dev". Contact: silt-chaffing-clay@duck.com or [@Unlinked_Dev on X](https://x.com/Unlinked_Dev).
 
 ## 2. Accounts and sign-in
 
 - You sign in with GitHub. The service does not ask for any GitHub permission scope.
-- You must be at least [MINIMUM AGE - to be decided].
+- You need to be old enough to have a GitHub account under GitHub's own terms.
 - You are responsible for everything done with your account and with any API token you create.
 - Keep API tokens secret. A token is shown once. Revoke any token you no longer use.
 - You can delete your account in the app. See the privacy notice for what that does.
 
 ## 3. Projects
 
-- Only **original**, **openly licensed**, or **explicitly authorized** projects are admitted. The maintainer must choose one of these as the legal basis when registering. The operator reviews each project before it is listed and records the legal basis it accepts.
+- A project is admitted as **original work**, **openly licensed**, **authorized by the rights holder**, or a **community decompilation**. The maintainer says which when registering. The operator reviews each project before it is listed, records what it accepts, and shows it on the project page.
+- **Community decompilation** means volunteers rebuild a program's source code without permission from its rights holder. For these projects the service only coordinates who works on what. It hosts none of their code and no game files, and listing one is not a statement that the project is lawful or approved by anyone.
+- Anyone can ask for a project to be removed, and a maintainer can remove their own at any time. See [how to ask](/legal/copyright).
 - A project must be a public GitHub repository, and the person registering it must be an administrator of that repository.
 - Maintainers accept the terms version shown in the app when registering a project. In summary: contributions are expected to be AI-assisted; the maintainer remains responsible for reviewing and accepting contributions and for source quality and project standards.
 - The operator may pause, suspend or reject any project at any time.
@@ -38,7 +40,7 @@ Left to Decompile ("LTD", "the service") is a free alpha. It coordinates AI-assi
 
 ## 5. Acceptable use
 
-See [acceptable-use.md](acceptable-use.md). Breaking those rules can lead to suspension of your account or projects.
+See [Acceptable use](/legal/acceptable-use). Breaking those rules can lead to suspension of your account or projects.
 
 ## 6. Availability and changes
 
@@ -49,16 +51,12 @@ See [acceptable-use.md](acceptable-use.md). Breaking those rules can lead to sus
 ## 7. Your content and licences
 
 - The service stores the structured records described in the privacy notice. It does not store your source code. Code you submit goes to the target repository on GitHub, under that repository's licence and rules.
-- [LICENCE OF CONTRIBUTIONS - to be decided with a lawyer]
+- The service claims no rights in your contributions.
 
 ## 8. No warranty, liability
 
-The service is provided "as is", without warranty of any kind. [LIABILITY LIMITS - to be drafted and reviewed by a lawyer.]
+The service is provided "as is", without warranty of any kind. Nothing here limits rights that the law gives you and that cannot be waived.
 
-## 9. Governing law
+## 9. Changes to these terms
 
-[GOVERNING LAW AND PLACE OF JURISDICTION - to be decided with a lawyer.]
-
-## 10. Changes to these terms
-
-The operator may publish a new version. Maintainers accept the version in effect when they register a project. [PROCESS FOR NOTICE OF CHANGES - to be decided.]
+The operator may publish a new version. Maintainers accept the version in effect when they register a project. The draft version at the top of this page shows its date.

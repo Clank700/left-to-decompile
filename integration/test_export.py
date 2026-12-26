@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import subprocess
@@ -17,11 +18,15 @@ import export
 class SyncStub(BaseHTTPRequestHandler):
     state: dict[str, dict] = {}
     posts: list[dict] = []
+    closed = False
 
     def log_message(self, _format: str, *args: object) -> None:
         pass
 
     def do_GET(self) -> None:  # noqa: N802
+        if self.closed:
+            self._json(403, {"error": {"code": "project_closed"}})
+            return
         if not self.path.endswith("/index"):
             self.send_error(404)
             return
@@ -124,8 +129,34 @@ class ExportTests(unittest.TestCase):
         self.git("add", "objdiff.json")
         self.git("commit", "-qm", "report")
         self.manifest.write_text(self.manifest.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
-        with contextlib.chdir(self.root):
-            self.assertEqual(export.main(["--manifest", str(self.manifest), "--dry-run"]), 1)
+        with contextlib.chdir(self.root), patch.dict(os.environ, {"LTD_SYNC_TOKEN": "ltd_sync_test"}):
+            self.assertEqual(export.main(["--manifest", str(self.manifest)]), 1)
+        self.assertEqual(SyncStub.posts, [])
+
+    def test_check_works_before_the_first_commit_and_sends_nothing(self) -> None:
+        self.write_report(3)
+        self.manifest.write_text(self.manifest.read_text(encoding="utf-8") + "# not committed\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out):
+            self.assertEqual(export.main(["--check"]), 0)
+        self.assertIn("functions: 3 of 3 matched", out.getvalue())
+        self.assertNotIn("symbol_", out.getvalue())
+        self.assertEqual(SyncStub.posts, [])
+
+    def test_an_empty_report_is_refused(self) -> None:
+        self.report.write_text('{"units": []}', encoding="utf-8")
+        self.assertEqual(self.run_export("--check"), 1)
+        self.assertEqual(self.run_export(), 1)
+        self.assertEqual(SyncStub.posts, [])
+
+    def test_a_removed_project_does_not_fail_the_build(self) -> None:
+        self.write_report(1)
+        with patch.object(SyncStub, "closed", True):
+            self.assertEqual(self.run_export(), 0)
+
+    def test_the_template_workflow_fails_until_it_is_filled_in(self) -> None:
+        text = (Path(__file__).parent / "ltd.yml").read_text(encoding="utf-8")
+        self.assertRegex(text, r"REPLACE THIS STEP[\s\S]*exit 1")
 
     def test_size_and_identifiers_follow_protocol(self) -> None:
         rows = export.build_functions({"units": [{"name": "u", "functions": [{"name": "s", "size": "64"}]}]}, "v1", {})

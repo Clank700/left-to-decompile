@@ -11,10 +11,11 @@ import {
   TERMS_VERSION,
 } from "../../shared/protocol";
 import { githubToken, requireUser, sessionCookie } from "../auth";
+import { delist } from "../delist";
 import { gh, type Repo } from "../github";
 import { rejectSubmissions } from "../submit";
 import { refreshStats, type ProjectStats } from "../sync";
-import { ApiError, audit, body, now, type Ctx } from "../util";
+import { ApiError, audit, body, now, unb64url, type Ctx } from "../util";
 import { accept, reconcile } from "../verify";
 import { mintToken } from "./me";
 
@@ -24,13 +25,15 @@ interface Owned {
   status: string;
   repo_id: number;
   repo_full_name: string;
+  target: string;
+  removed_at: number | null;
   last_revision: string | null;
   stats_json: string | null;
 }
 
 async function owned(c: Context<Ctx>) {
   const p = await c.env.DB.prepare(
-    "SELECT id, slug, status, repo_id, repo_full_name, last_revision, stats_json FROM projects WHERE slug = ? AND maintainer_id = ?",
+    "SELECT id, slug, status, repo_id, repo_full_name, target, removed_at, last_revision, stats_json FROM projects WHERE slug = ? AND maintainer_id = ?",
   )
     .bind(c.req.param("slug"), c.get("user").id)
     .first<Owned>();
@@ -49,6 +52,13 @@ async function adminRepo(c: Context<Ctx>, fullName: string, repoId?: number) {
   return repo;
 }
 
+/** What GitHub answers, or null when it is not there. */
+const maybe = <T>(request: Promise<T>) =>
+  request.catch((e: unknown) => { if (e instanceof ApiError && e.status === 404) return null; throw e; });
+
+/** Named in the onboarding prompt, so the open pull request can be found. */
+const SETUP_BRANCH = "left-to-decompile";
+
 /** Technical admission criteria. Admins may approve exceptions; legal basis is separate. */
 export function eligibility(stats: ProjectStats | null, pushedAt: string, synced: boolean) {
   const matched = stats?.total_bytes ? stats.matched_bytes / stats.total_bytes : 0;
@@ -62,9 +72,18 @@ export function eligibility(stats: ProjectStats | null, pushedAt: string, synced
 
 export const maintainRoutes = new Hono<Ctx>()
   .use(requireUser)
+  .get("/repos", async (c) => {
+    const token = await githubToken(c.env, getCookie(c, sessionCookie(c.req.url))!);
+    // The sign-in has no scopes, so GitHub only ever answers with public repositories. One page
+    // keeps parsing inside the free CPU limit; anything older can be typed.
+    const repos = await gh<Repo[]>(c.env, "/user/repos?visibility=public&affiliation=owner,organization_member,collaborator&sort=pushed&per_page=50", token);
+    return c.json({ repos: repos.filter((r) => r.permissions?.admin && !r.private && !r.archived).map((r) => ({
+      name: r.full_name, description: r.description ?? null, topics: r.topics ?? [], fork: r.fork,
+    })) });
+  })
   .get("/projects", async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT slug, name, status, review_note, paused, lock_unit, max_active_tasks, repo_full_name, default_branch, target,
+      `SELECT slug, name, status, removed_at, review_note, paused, lock_unit, max_active_tasks, repo_full_name, default_branch, target,
               last_revision, last_sync_at, stats_json, marathon_ready, franchise, art_cover, art_banner, art_json
        FROM projects WHERE maintainer_id = ? ORDER BY id`,
     )
@@ -89,13 +108,48 @@ export const maintainRoutes = new Hono<Ctx>()
     await db
       .prepare(
         `INSERT INTO projects (slug, name, summary, repo_id, repo_full_name, default_branch, target, platform, arch,
-           compiler, maintainer_id, terms_version, terms_accepted_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           compiler, maintainer_id, basis, terms_version, terms_accepted_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(input.slug, input.name, input.summary, repo.id, repo.full_name, repo.default_branch, input.target,
-        input.platform, input.arch, input.compiler, user.id, TERMS_VERSION, now(), now())
+        input.platform, input.arch, input.compiler, user.id, input.basis, TERMS_VERSION, now(), now())
       .run();
     await audit(db, user.id, "project_registered", `${input.slug} ${repo.full_name} terms=${TERMS_VERSION}`);
     return c.json({ slug: input.slug }, 201);
+  })
+  .get("/projects/:slug/setup", async (c) => {
+    const p = await owned(c);
+    const base = { status: p.status, synced: Boolean(p.last_revision), merged: false, pull: null, problem: null, run: null };
+    if (base.synced) return c.json({ ...base, merged: true });
+    const token = await githubToken(c.env, getCookie(c, sessionCookie(c.req.url))!);
+    const repo = `/repos/${p.repo_full_name}`;
+    const file = await maybe(gh<{ content?: string }>(c.env, `${repo}/contents/.ltd/manifest.toml`, token));
+    if (!file) {
+      const owner = p.repo_full_name.split("/")[0];
+      const [pull] = await gh<{ number: number }[]>(c.env, `${repo}/pulls?state=open&per_page=1&head=${owner}:${SETUP_BRANCH}`, token);
+      return c.json({ ...base, pull: pull?.number ?? null });
+    }
+    // Only the two values that must agree with this registration are looked at; nothing is kept.
+    const text = new TextDecoder().decode(unb64url(file.content ?? ""));
+    const problem = (["slug", "target"] as const).find((key) => text.match(new RegExp(`^\\s*${key}\\s*=\\s*["']([^"']*)["']`, "m"))?.[1] !== p[key]) ?? null;
+    const runs = await maybe(gh<{ workflow_runs: { id: number; status: string; conclusion: string | null }[] }>(
+      c.env, `${repo}/actions/workflows/ltd.yml/runs?per_page=1`, token));
+    const run = runs?.workflow_runs[0];
+    return c.json({ ...base, merged: true, problem, run: run ? { id: run.id, status: run.status, conclusion: run.conclusion } : null });
+  })
+  .post("/projects/:slug/remove", async (c) => {
+    const p = await owned(c);
+    if (p.status === "suspended") throw new ApiError(409, "already_removed", "This project is already off the site.");
+    await delist(c.env.DB, p.id, "maintainer");
+    await audit(c.env.DB, c.get("user").id, "project_removed", p.slug);
+    return c.json({ ok: true });
+  })
+  .post("/projects/:slug/restore", async (c) => {
+    const p = await owned(c);
+    if (p.removed_at === null) throw new ApiError(409, "not_restorable", "Only a project you removed yourself can be brought back here.");
+    await adminRepo(c, p.repo_full_name, p.repo_id);
+    await c.env.DB.prepare("UPDATE projects SET status = 'draft', removed_at = NULL WHERE id = ?").bind(p.id).run();
+    await audit(c.env.DB, c.get("user").id, "project_restored", p.slug);
+    return c.json({ ok: true });
   })
   .post("/projects/:slug/submit", async (c) => {
     const p = await owned(c);

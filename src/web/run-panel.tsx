@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "wouter";
 import { clock } from "./api";
 import { counted, lastSign, useRun, type Match, type Phase } from "./run";
-import { ago, bytes, Copy, num, plural } from "./ui";
+import { ago, bytes, Copy, GitHub, num, plural } from "./ui";
 import "./run.css";
 
 const span = (s: number) => { const m = Math.max(0, Math.floor(s / 60)); return m < 1 ? "under a minute" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -26,7 +26,7 @@ const LEVELS = [
 ] as const;
 const level = (s: Match) => (s.status === "accepted" ? "accepted" : s.built ? "built" : "reported");
 
-export default function RunPanel({ message }: { message?: { text: string; copied: boolean } }) {
+export default function RunPanel({ message }: { message?: { text: string; token: string; copied: boolean } }) {
   const { run, hide } = useRun();
   const { data, phase, budget, since, moment, error } = run!;
   const title = useRef<HTMLHeadingElement>(null);
@@ -79,7 +79,7 @@ export default function RunPanel({ message }: { message?: { text: string; copied
 
       <div key={shown?.kind === "matched" ? shown.key : 0} className={`bench${shown?.kind === "matched" ? " struck" : ""}`}>
         {phase === "waiting" ? (
-          <ol className="paste"><li>Open Claude Code, Codex or another AI in a terminal</li><li>Paste the message and press Enter</li><li>Say yes when it asks to go ahead</li></ol>
+          <ol className="paste"><li>Open Claude Code, Codex or another AI in a terminal</li><li>Paste the message and press Enter</li><li>Read what it asks, and say yes if it sounds right</li></ol>
         ) : data.held.length ? (
           <>
             <p className="bench-note"><b>{plural(data.held.length, "piece")} in its hands</b> <span>{games}</span></p>
@@ -114,7 +114,7 @@ export default function RunPanel({ message }: { message?: { text: string; copied
           )}
           {data.submissions.length > 0 && (
             <p className="row">
-              {pulls.map((s) => { const p = project(s.project_id); return p && <a key={`${p.slug}${s.pr_number}`} href={`https://github.com/${p.repo}/pull/${s.pr_number}`} rel="noreferrer">Pull request #{s.pr_number} in {p.name}</a>; })}
+              {pulls.map((s) => { const p = project(s.project_id); return p && <GitHub key={`${p.slug}${s.pr_number}`} href={`https://github.com/${p.repo}/pull/${s.pr_number}`}>Pull request #{s.pr_number} in {p.name}</GitHub>; })}
               {loose > 0 && <span className="muted">{plural(loose, "match", "matches")} not in a pull request yet</span>}
               {amount.accepted.length > 0 && <Link href="/account">See what your work adds up to</Link>}
               {lost > 0 && <span className="muted">{num(lost)} not taken by the project</span>}
@@ -125,11 +125,11 @@ export default function RunPanel({ message }: { message?: { text: string; copied
       <p className="sr" role="status">{latest ? `${plural(good.length, "match", "matches")} reported so far. ` : ""}{TITLE[phase]}</p>
 
       {!message && phase === "waiting" && <p className="muted">Lost the message? Make a new one below.</p>}
-      {message && phase === "waiting" && (
-        <details open={!message.copied}>
-          <summary>{message.copied ? "See or copy the message again" : "Your browser blocked copying. Copy it here."}</summary>
-          <p className="muted">It holds a private token that lasts 7 days and is shown only now. You can revoke it on your page.</p>
-          <Copy text={message.text} copied={message.copied} label="Copy message" />
+      {message && (
+        <details className="given" open>
+          <summary>{phase === "waiting" ? "This is the message, all of it" : "The message your AI got"}</summary>
+          <p className="muted">It holds a private token that lets your AI take pieces and report back in your name for 7 days. It opens nothing else, and you can revoke it on your page. The message is shown only now.</p>
+          <Copy text={message.text} secret={message.token} copied={message.copied} label="Copy the message" />
         </details>
       )}
       <button type="button" className="quiet" onClick={hide}>{phase === "waiting" ? "Not now" : "Hide this run"}</button>

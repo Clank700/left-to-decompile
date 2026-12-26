@@ -27,16 +27,17 @@ result. It reproduces the container compiler's output for all 661 functions.
 ## Maintainer
 
 1. Open <http://localhost:8787/maintain>, sign in, choose **maintainer**.
-2. Register: repository `demo/bkgr-sandbox`, short ID `bkgr-sandbox`, target `gba`; the rest is free text.
-3. Press **Create sync token**, then in `.ltd-local/demo/sandbox` run:
+2. Pick the repository `demo/bkgr-sandbox`. Set the address to `bkgr-sandbox`, the version to "Something else": `gba`,
+   choose a compiler and "A community decompilation".
+3. Open "My build needs the game", press **Make a token**, then in `.ltd-local/demo/sandbox` run:
    ```
    $env:LTD_SYNC_TOKEN = "paste it here"
    node .ltd/check.mjs
    python .ltd/export.py
    ```
-   (The integration files are already there, so skip the "Add the integration" prompt.)
-4. Reload, press **Submit for approval**.
-5. Open <http://localhost:8787/admin> and approve. Pick "authorised"; this is pretend data.
+   (The files are already there, so skip the message for your AI. The checklist cannot see them, which is fine.)
+4. Reload, press **Ask to be listed**.
+5. Open <http://localhost:8787/admin> and approve.
 
 To see that outsiders cannot add it, sign in as **contributor** first and try to register.
 

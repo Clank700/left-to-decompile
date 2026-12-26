@@ -8,14 +8,18 @@ Draft version: 2026-12-26. These are questions for the operator to take to a qua
 
 - Is the operator bound by a legal notice (Impressum) duty for this site? If so, which details must be shown, and where?
 - Does a free alpha count as a service run "in the course of business", and does that change the duty?
-- Who is the operator legally: a private person, a company, or an association? [OPERATOR NAME, POSTAL ADDRESS AND CONTACT EMAIL ARE STILL MISSING.]
+- **Decided on 2026-12-26: the operator stays anonymous.** The public pages name only the handle Unlinked_Dev, an email address and an X account; no real name or postal address is given anywhere. Some countries, Germany among them, may require the operator of a site like this to be identified with a name and address. What is the risk of not doing so, and is there a lawful way to stay unnamed (for example a representative or a service address)?
+- The GDPR also expects the controller to be named in the privacy notice. Is a handle plus a working contact enough?
 - Which jurisdiction and courts apply to users, and can they be fixed in the terms?
 
 ## 2. Reverse engineering and copyright (UrhG §69d, §69e)
 
 - Does the interoperability exception in §69e UrhG cover decompiling a program to make matching source code, and under what conditions?
 - Does §69d (lawful use, including what a licensee may do) apply to people working from a binary they own but did not license?
-- Are the project admission rules (original, open-licensed, or explicitly authorized) enough to make the service's coordination lawful? What evidence should the operator require for "explicitly authorized"?
+- **Community decompilations (new, most urgent).** The service now also lists projects without the rights holder's permission. It hosts no code or game files, says so on the project page, and removes a project on request. Can it still be liable, as a participant or by linking, for what happens in those repositories? Does collecting sizes, hashed identifiers and progress, or calling them "original bytes" anywhere, matter?
+- Is the operator's review before listing a help or a harm? Reviewing may mean knowing.
+- Is removing a project after an informal request enough, and how fast must it happen?
+- What evidence should the operator require for "authorized by the rights holder"?
 - Does coordinating, timing and tracking the work of many people change the analysis?
 - Is a reconstructed source file that matches a binary a copy or a derivative of the original work, even if it was written by hand from observation?
 - Which parts of the workflow (the target bytes, the fingerprints, the attempt history) could be seen as copying or as reproducing protected material?
@@ -40,12 +44,13 @@ Draft version: 2026-12-26. These are questions for the operator to take to a qua
 - Are the session cookie and the short sign-in state cookie covered by the strictly-necessary exception, so that no consent banner is needed? Is that correct under German (TTDSG §25) and EU rules?
 - What retention periods are proportionate for claims, submissions, outcome records, the audit log, and deleted-account placeholders?
 - Public profiles are **on by default**. Is that acceptable, or should the default be off?
+- The privacy notice gives plain reasons for each use, but no legal basis per purpose, no fixed retention periods and no named transfer mechanism. All three are open.
 - Maintainers who delete their account keep their projects. Should projects be reassigned, paused, or removed?
 
 ## 5. Digital Services Act (EU)
 
 - Is the service an "intermediary" or "hosting service" under the DSA? Does it need a notice-and-action mechanism, with a notice form, a confirmation to the reporter, and a statement of reasons to the affected user?
-- The code has no in-app report form yet. What is the minimum acceptable process before opening the alpha?
+- Removal requests arrive by email or X, not by a form, and are handled by hand. What is the minimum acceptable process before opening the alpha?
 - Does the service need an internal complaint-handling process, out-of-court dispute settlement information, or transparency reporting?
 - Does the repository's size (small, free, alpha) change any of these duties?
 
@@ -72,7 +77,8 @@ Draft version: 2026-12-26. These are questions for the operator to take to a qua
 ## 9. Liability, warranties and terms
 
 - Are the planned liability limits and "as is" wording enforceable under German law, including for consumers?
-- Is a minimum age needed, and how is it checked?
+- The terms name no minimum age of their own, no liability limits, no governing law or courts, and no licence for contributions. Which of these are needed? Is a minimum age checked, and how?
+- There is no counter-notice, repeat-infringer or false-complaint process beyond "write to us". Is one needed, with which deadlines?
 - Does the terms wording on accepting project terms need a stronger click-through record (the code stores the accepted terms version and time)?
 - What is the right process for changing the terms and for notifying users?
 
@@ -84,7 +90,7 @@ Draft version: 2026-12-26. These are questions for the operator to take to a qua
 
 These are facts found while drafting, to take into account when answering the questions above:
 
-- There is no in-app report or notice form.
-- There is no account-level appeal process; suspension and restoration are admin actions in the API.
-- The front end (`src/web`) is empty in this repository. Cookie, script and consent statements must be checked against the real front end.
+- There is no in-app report or notice form. Removal goes by email or X; maintainers have a button.
+- There is no formal appeal process; people are told to write to the contact address.
+- The site sets no cookies besides sign-in. It keeps preferences (theme, sound, last choices) in the browser's local storage, which the privacy notice should mention once reviewed.
 - The terms text in `src/shared/protocol.ts` is short and does not yet cover contributor licences, liability, governing law, or minimum age.

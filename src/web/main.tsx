@@ -8,7 +8,7 @@ import { ProjectPage, Projects } from "./pages/projects";
 import { feel } from "./feel";
 import { Live } from "./live";
 import { SessionProvider, useSession } from "./session";
-import { Load, reducedMotion, useTitle } from "./ui";
+import { CopyMail, Load, Mail, OnX, reducedMotion, removal, useTitle } from "./ui";
 import "./style.css";
 
 // Occasional pages stay out of the first download.
@@ -189,6 +189,7 @@ function App() {
       </main>
       <footer>
         <p>Free, and in alpha. Left to Decompile hosts no game code, binaries or assets.</p>
+        <div className="contact"><Mail /><CopyMail /><OnX /><a href={removal()}>Ask us to remove a game</a></div>
         <nav aria-label="Footer"><Link href="/legal">Legal and privacy</Link><Link href="/docs">Docs</Link>{me.data?.admin && <Link href="/admin">Admin</Link>}</nav>
       </footer>
     </>

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { MARATHON_SECONDS, marathonSchema, reviewSchema } from "../../shared/protocol";
 import { requireUser } from "../auth";
+import { delist } from "../delist";
 import { ApiError, audit, body, isAdmin, now, type Ctx } from "../util";
 
 export const adminRoutes = new Hono<Ctx>()
@@ -12,7 +13,7 @@ export const adminRoutes = new Hono<Ctx>()
   })
   .get("/projects", async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT p.slug, p.name, p.summary, p.status, p.legal_basis, p.repo_full_name, p.target, p.compiler,
+      `SELECT p.slug, p.name, p.summary, p.status, p.removed_at, COALESCE(p.basis, p.legal_basis) AS legal_basis, p.repo_full_name, p.target, p.compiler,
               p.last_revision, p.stats_json, p.marathon_ready, p.art_cover, p.art_banner, p.art_json, p.terms_version, p.terms_accepted_at, u.login AS maintainer
        FROM projects p JOIN users u ON u.id = p.maintainer_id
        ORDER BY p.status = 'pending' DESC, p.id DESC LIMIT 200`,
@@ -24,20 +25,27 @@ export const adminRoutes = new Hono<Ctx>()
     if (req.decision === "approve" && !req.legal_basis)
       throw new ApiError(400, "legal_basis_required", "Approval requires a recorded legal basis.");
     const slug = c.req.param("slug");
-    const status = { approve: "approved", reject: "rejected", suspend: "suspended" }[req.decision];
+    if (req.decision === "suspend") {
+      const id = await c.env.DB.prepare("SELECT id FROM projects WHERE slug = ?").bind(slug).first<number>("id");
+      if (id === null) throw new ApiError(404, "unknown_project");
+      await delist(c.env.DB, id, "admin", req.note);
+      await audit(c.env.DB, c.get("user").id, "project_suspended", slug);
+      return c.json({ status: "suspended" });
+    }
+    const status = { approve: "approved", reject: "rejected" }[req.decision];
     const { meta } = await c.env.DB.prepare(
-      `UPDATE projects SET status = ?1, legal_basis = COALESCE(?2, legal_basis), review_note = ?3,
+      `UPDATE projects SET status = ?1, basis = COALESCE(?2, basis), review_note = ?3,
          instructions_revision = CASE WHEN ?1 = 'approved' THEN last_revision ELSE instructions_revision END,
          -- Only art an admin has seen is shown; approving again picks up newer files.
          art_json = CASE WHEN ?1 = 'approved'
            THEN json_object('revision', last_revision, 'cover', art_cover, 'banner', art_banner) ELSE art_json END
-       WHERE slug = ?4 AND (?1 != 'approved' OR last_revision IS ?5 OR (?5 IS NULL AND art_cover IS NULL AND art_banner IS NULL))`,
+       WHERE slug = ?4 AND removed_at IS NULL AND (?1 != 'approved' OR last_revision IS ?5 OR (?5 IS NULL AND art_cover IS NULL AND art_banner IS NULL))`,
     )
       .bind(status, req.legal_basis ?? null, req.note ?? null, slug, req.revision ?? null)
       .run();
     if (!meta.changes) {
       if (!(await c.env.DB.prepare("SELECT 1 FROM projects WHERE slug = ?").bind(slug).first())) throw new ApiError(404, "unknown_project");
-      throw new ApiError(409, "changed_since_review", "The project synced again. Reload and review it once more.");
+      throw new ApiError(409, "changed_since_review", "The project synced again or its maintainer removed it. Reload and look once more.");
     }
     await audit(c.env.DB, c.get("user").id, `project_${status}`, `${slug} ${req.legal_basis ?? ""}`);
     return c.json({ status });

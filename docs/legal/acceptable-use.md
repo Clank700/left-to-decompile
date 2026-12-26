@@ -6,10 +6,12 @@ Draft version: 2026-12-26. These rules apply to everyone using Left to Decompile
 
 ## Only work on permitted projects
 
-- Coordinate work only on projects that are **original**, **openly licensed**, or **explicitly authorized** for this use. The project's maintainer chooses the legal basis, and the operator checks it before listing.
-- Do not register a project you are not an administrator of on GitHub, or that you have no right to have worked on.
-- Do not coordinate matching work on commercial or proprietary binaries, ROMs or assets unless the rights holder has explicitly authorized it for this project. [CONFIRM WITH A LAWYER WHAT "AUTHORIZED" MUST LOOK LIKE AS EVIDENCE.]
-- Do not try to get around the legal-basis review, for example by describing a proprietary project as open.
+- A project is listed as one of four things: **original work**, **openly licensed**, **authorized by the rights holder**, or a **community decompilation**. The maintainer says which, the operator checks it before listing, and the project page shows it.
+- A community decompilation is run by volunteers without the rights holder's permission, and must be described that way. Its repository must not contain game files, ripped assets, keys or leaked source code, and must not say where to download them.
+- Do not register a project you are not an administrator of on GitHub, or that breaks these rules.
+- If a project needs the original game to build, use your own legal copy. Never share it, ask for one, or link to one through this service.
+- Do not describe a project as something it is not, for example a community decompilation as authorized.
+- If a rights holder asks for a game to be removed, it is removed. See [how to ask](/legal/copyright).
 
 ## Be honest in your reports
 
@@ -33,7 +35,7 @@ Draft version: 2026-12-26. These rules apply to everyone using Left to Decompile
 ## Use the API responsibly
 
 - Use the agent CLI or the documented API. Do not scrape pages or hammer endpoints.
-- Do not attack, probe or disrupt the service, other users, or GitHub. Report security problems privately to [CONTACT EMAIL] instead of testing live systems beyond your own account.
+- Do not attack, probe or disrupt the service, other users, or GitHub. Report security problems privately to silt-chaffing-clay@duck.com instead of testing live systems beyond your own account.
 
 ## Respect the target repositories
 
@@ -54,6 +56,6 @@ The operator may, at its discretion:
 - remove credit or statistics that come from breaking these rules;
 - close intake for new projects or contributors.
 
-[NOTICE TO AFFECTED USERS, APPEAL PROCESS, AND HOW REPORTS ARE RECEIVED - to be decided with a lawyer. There is no in-app report form in the code yet.]
+If you think a decision about you or your project is wrong, write to silt-chaffing-clay@duck.com and it will be looked at again.
 
-To report a problem: [CONTACT EMAIL]. Copyright complaints follow [copyright.md](copyright.md).
+To report a problem, use the same address or [@Unlinked_Dev on X](https://x.com/Unlinked_Dev). To have a game taken down, see [how to ask](/legal/copyright).

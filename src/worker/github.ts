@@ -23,6 +23,9 @@ export interface Repo {
   full_name: string;
   private: boolean;
   fork: boolean;
+  archived?: boolean;
+  description?: string | null;
+  topics?: string[];
   default_branch: string;
   pushed_at: string;
   license: { spdx_id: string } | null;

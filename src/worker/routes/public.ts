@@ -68,7 +68,7 @@ interface ProjectRow {
 }
 
 const PROJECT_COLS = `p.id, p.slug, p.name, p.summary, p.repo_full_name, p.default_branch, p.target, p.platform, p.arch,
-  p.compiler, p.paused, p.legal_basis, p.instructions_revision, p.last_revision, p.last_sync_at, p.stats_json,
+  p.compiler, p.paused, COALESCE(p.basis, p.legal_basis) AS legal_basis, p.instructions_revision, p.last_revision, p.last_sync_at, p.stats_json,
   p.franchise, p.marathon_ready, p.art_json, u.login AS maintainer`;
 
 interface Art { revision: string; cover: string | null; banner: string | null }

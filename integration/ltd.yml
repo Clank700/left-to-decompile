@@ -1,5 +1,7 @@
-name: LTD report
+name: Left to Decompile
 
+# Runs after each push to the default branch and sends function sizes, hashed ids and match results to LTD.
+# It holds no secret: GitHub vouches for this repository (id-token). It cannot write to the repository.
 on:
   push:
   workflow_dispatch:
@@ -17,9 +19,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # REPLACE THIS STEP with the project's own commands that build it and write the objdiff report.
       - name: Build objdiff report
         run: |
-          # Replace this placeholder with the project's documented build/report command.
-          echo "Configure the project build and objdiff report generation here"
-      - name: Synchronise LTD report
+          echo "::error::Put the project's build and objdiff report commands into .github/workflows/ltd.yml"
+          exit 1
+      - name: Send the report to LTD
         run: python .ltd/export.py

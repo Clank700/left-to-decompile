@@ -26,6 +26,9 @@ export const PLATFORMS = {
   "Everything else": ["Arcade", "Other"],
 } as const;
 
+/** Why a project may be listed. LTD hosts none of its code in any case. */
+export const BASES = ["original", "open_licensed", "authorized", "community"] as const;
+
 export function tierForSize(size: number): number {
   const i = TIER_MAX_BYTES.findIndex((max) => size <= max);
   return i === -1 ? 6 : i + 1;
@@ -175,6 +178,8 @@ export const registerSchema = z.strictObject({
   platform: z.enum(Object.values(PLATFORMS).flat()),
   arch: line(40),
   compiler: line(60),
+  /** What the maintainer says; an admin confirms or corrects it. */
+  basis: z.enum(BASES),
   accept_terms: z.literal(TERMS_VERSION),
 });
 
@@ -198,7 +203,7 @@ export const decisionsSchema = z
 
 export const reviewSchema = z.strictObject({
   decision: z.enum(["approve", "reject", "suspend"]),
-  legal_basis: z.enum(["original", "open_licensed", "authorized"]).optional(),
+  legal_basis: z.enum(BASES).optional(),
   note: z.string().max(280).optional(),
   /** The synced revision the reviewer looked at. Required to approve a project with art. */
   revision: z.string().regex(/^[0-9a-f]{40}$/).optional(),

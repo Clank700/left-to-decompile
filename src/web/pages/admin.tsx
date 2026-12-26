@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { api, useApi, type Me, type Meta, type State, type Stats } from "../api";
-import { ArtFiles, formData, Load, num, percent, Repo, Table, useAction, User, useTitle, when } from "../ui";
+import { ArtFiles, BASIS, formData, Load, num, percent, Repo, Table, useAction, User, useTitle, when } from "../ui";
 
 interface Row {
+  removed_at: number | null;
   slug: string; name: string; summary: string; status: string; legal_basis: string | null; repo_full_name: string; target: string;
   compiler: string; maintainer: string; stats: Stats | null; terms_accepted_at: number; last_revision: string | null;
   marathon_ready: number; art_cover: string | null; art_banner: string | null; art_json: string | null;
@@ -74,8 +75,10 @@ function Panel() {
         <h2>Projects</h2>
         <Load state={projects}>
           {(d) => d.projects.length ? <>{d.projects.map((p) => (
-            <details className="review" key={p.slug} open={p.status === "pending"}>
-              <summary>{p.name} <span className="muted">{p.status}, {p.legal_basis?.replace("_", " ") ?? "no legal basis"}</span></summary>
+            <div className="review" key={p.slug}>
+            {p.status !== "suspended" && <button type="button" className="danger" disabled={busy} onClick={() => review(p.slug, { decision: "suspend" })} aria-label={`Delist ${p.name} now`}>Delist now</button>}
+            <details open={p.status === "pending"}>
+              <summary>{p.name} <span className="muted">{p.removed_at ? "removed by its maintainer" : p.status === "suspended" ? "delisted" : p.status}, {BASIS[p.legal_basis ?? ""]?.toLowerCase() ?? "no basis yet"}</span></summary>
               <p>{p.summary}</p>
               <dl className="facts">
                 <dt>Repository</dt><dd><Repo name={p.repo_full_name} /></dd>
@@ -95,25 +98,23 @@ function Panel() {
               <Shown p={p} />
               <form onSubmit={(e) => { const v = formData(e); review(p.slug, { decision: "approve", revision: p.last_revision ?? undefined, legal_basis: v.basis, note: v.note || undefined }); }}>
                 <div className="fields">
-                  <label>Legal basis
+                  <label>Listed as (the maintainer’s answer is preselected)
                     <select name="basis" required defaultValue={p.legal_basis ?? ""}>
-                      <option value="" disabled>Choose…</option><option value="original">Independently created</option>
-                      <option value="open_licensed">Openly licensed</option><option value="authorized">Explicitly authorised by the rights holder</option>
+                      <option value="" disabled>Choose one</option>{Object.entries(BASIS).map(([value, name]) => <option key={value} value={value}>{name}{value === "community" ? " (no permission, coordination only)" : ""}</option>)}
                     </select>
                   </label>
                   <label>Note to maintainer<input name="note" maxLength={280} /></label>
                 </div>
                 <div className="row">
-                  <button disabled={busy}>{p.status === "approved" ? "Approve again" : "Approve"}</button>
-                  {(["reject", "suspend"] as const).map((decision) => (
-                    <button key={decision} type="button" className="quiet" disabled={busy} onClick={(e) => {
-                      const note = String(new FormData(e.currentTarget.form!).get("note") ?? "");
-                      review(p.slug, { decision, note: note || undefined });
-                    }}>{decision === "reject" ? "Reject" : "Suspend"}</button>
-                  ))}
+                  <button disabled={busy || Boolean(p.removed_at)}>{p.status === "approved" ? "Approve again" : p.status === "suspended" ? "List again" : "Approve"}</button>
+                  {p.status !== "suspended" && <button type="button" className="quiet" disabled={busy} onClick={(e) => {
+                    const note = String(new FormData(e.currentTarget.form!).get("note") ?? "");
+                    review(p.slug, { decision: "reject", note: note || undefined });
+                  }}>Reject</button>}
                 </div>
               </form>
             </details>
+            </div>
           ))}</> : <p className="empty">No projects registered.</p>}
         </Load>
       </section>

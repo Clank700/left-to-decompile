@@ -28,6 +28,10 @@ class ExportError(Exception):
     pass
 
 
+class ProjectClosed(Exception):
+    """The project is no longer listed. That must not turn the maintainer's CI red."""
+
+
 def load_manifest(path: Path) -> dict[str, Any]:
     if sys.version_info < (3, 11) or tomllib is None:
         raise ExportError("Python 3.11+ is required (tomllib is unavailable on Python 3.10).")
@@ -220,6 +224,8 @@ def request_json(url: str, token: str, payload: dict[str, Any] | None = None) ->
             parsed = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:500]
+        if exc.code == 403 and "project_closed" in detail:
+            raise ProjectClosed from exc
         raise ExportError(f"LTD returned HTTP {exc.code}: {detail}") from exc
     except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
         raise ExportError(f"LTD request failed: {exc}") from exc
@@ -289,13 +295,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--revision")
     parser.add_argument("--committed-at", type=int)
     parser.add_argument("--allow-dirty", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--check", action="store_true", help="validate everything and print totals; sends nothing")
+    parser.add_argument("--dry-run", action="store_true", help="print the exact data that would be sent; sends nothing")
     args = parser.parse_args(argv)
+    offline = args.check or args.dry_run
     try:
         manifest_path = Path(args.manifest).resolve()
         manifest = load_manifest(manifest_path)
         cwd = Path.cwd()
-        require_clean(cwd, args.allow_dirty)
+        require_clean(cwd, args.allow_dirty or offline)
         revision = args.revision or git_value(["rev-parse", "HEAD"], cwd)
         committed_at = args.committed_at if args.committed_at is not None else int(git_value(["show", "-s", "--format=%ct", "HEAD"], cwd))
         report_arg = args.report or manifest["report"]
@@ -311,10 +319,12 @@ def main(argv: list[str] | None = None) -> int:
         fp_path = manifest.get("fingerprints")
         fps = read_fingerprints(resolve_path(manifest_path, fp_path) if isinstance(fp_path, str) else None)
         functions = build_functions(report_data, manifest["target"], fps)
-        token = os.environ.get("LTD_SYNC_TOKEN") or (oidc_token(manifest["url"]) if not args.dry_run else None)
-        if not args.dry_run and not token:
+        if not functions:
+            raise ExportError(f"{report_path} lists no functions; the build or objdiff.json is not set up yet")
+        token = os.environ.get("LTD_SYNC_TOKEN") or (oidc_token(manifest["url"]) if not offline else None)
+        if not offline and not token:
             raise ExportError("set LTD_SYNC_TOKEN or run in GitHub Actions with OIDC token request variables")
-        if args.dry_run:
+        if offline:
             current: dict[str, dict[str, Any]] = {}
         else:
             current = get_index(manifest["url"], manifest["slug"], token or "")
@@ -324,12 +334,21 @@ def main(argv: list[str] | None = None) -> int:
         metadata = {"schema": "ltd.report/1", "target": manifest["target"], "revision": revision, "committed_at": committed_at,
                     "meta": manifest["meta"]}
         payloads = chunks(changed, removed, metadata)
-        if args.dry_run:
+        if args.check:
+            matched = [fn for fn in functions if fn["matched"]]
+            total, done = sum(fn["size"] for fn in functions), sum(fn["size"] for fn in matched)
+            print(f"ok: {manifest['slug']} ({manifest['target']}) for {manifest['url']}")
+            print(f"functions: {len(matched)} of {len(functions)} matched")
+            print(f"bytes: {done} of {total} matched ({100 * done / total:.2f}%)")
+            print("one entry, as LTD would receive it: " + json.dumps(functions[0]))
+        elif args.dry_run:
             print(json.dumps(payloads, indent=2))
         else:
             for body in payloads:
                 request_json(f"{manifest['url']}/api/sync/{manifest['slug']}/report", token or "", body)
             print(json.dumps({"uploaded_chunks": len(payloads), "changed": len(changed), "removed": len(removed)}))
+    except ProjectClosed:
+        print("LTD no longer lists this project. You can delete .ltd/ and .github/workflows/ltd.yml.")
     except (ExportError, ValueError) as exc:
         print(f"export: {exc}", file=sys.stderr)
         return 1

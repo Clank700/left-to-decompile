@@ -138,7 +138,7 @@ const QUESTIONS: [string, ReactNode][] = [
   ["What do I need?", <>A computer, a free GitHub account, an AI that can work in a terminal, such as Claude Code or Codex, and for nearly every game your own legal copy of it on that computer. If a tool is missing, ask the AI to help you install it. <Link href="/contribute">See the list</Link></>],
   ["What does it cost?", "This site is free. Your AI runs on the plan you already have, and you decide how much it does before it stops."],
   ["Is it safe for my computer?", "Your AI will run project code written by other people. Our instruction tells it to ask you before the first build and to keep your personal files out of reach. If you want to be extra careful, use a separate user account."],
-  ["Is it legal?", "We only list projects that are original, openly licensed or authorised, and a person checks that first. We never host or hand out games."],
+  ["Is it legal?", "It depends on the game and on where you live, and we can’t give legal advice. Every project page says what it is: original, openly licensed, authorised, or a community project without the rights holder’s permission. We host no code and no games, and if someone doesn’t want a game here, we take it down."],
 ];
 
 /** Work to do first, nearest to done first; four rows are enough here. */

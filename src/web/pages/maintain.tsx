@@ -1,22 +1,19 @@
 import { useState, type ReactNode } from "react";
 import { api, useApi, type Me, type Meta, type State, type Stats } from "../api";
-import { bytes, Copy, formData, Load, num, percent, plural, Repo, Status, Table, useAction, User, useTitle } from "../ui";
+import { bytes, formData, GitHub, Load, Mail, num, percent, plural, Readable, Repo, Status, Table, useAction, User, useTitle } from "../ui";
 import { Art } from "../art";
 import { Field } from "../field";
+import { Adds, Checklist, prompt, Register } from "../onboard";
 import { SignIn } from "./contribute";
+import "../maintain.css";
 
 interface Mine {
-  slug: string; name: string; status: string; review_note: string | null; paused: number; lock_unit: number; max_active_tasks: number;
+  slug: string; name: string; status: string; removed_at: number | null; review_note: string | null; paused: number; lock_unit: number; max_active_tasks: number;
   repo_full_name: string; target: string; last_revision: string | null; stats: Stats | null;
   marathon_ready: number; franchise: string | null; art_cover: string | null; art_banner: string | null; default_branch: string;
   /** What an admin approved and visitors see. */
   art: { revision: string; cover: string | null; banner: string | null } | null;
 }
-
-const onboarding = (slug: string, target: string) =>
-  `Add the minimal Left to Decompile integration to this repository.
-Follow ${location.origin}/integration/ONBOARDING.md exactly. Project slug: ${slug}. Target: ${target}. Server: ${location.origin}.
-Open a pull request for me to review. Do not change how the project compiles.`;
 
 interface Queue {
   repository: string;
@@ -49,7 +46,7 @@ function Submissions({ slug }: { slug: string }) {
                 <ul className="controls">
                   {d.pulls.map((q) => (
                     <li key={`${q.pr_number}${q.login}`}>
-                      <p><b><a href={`https://github.com/${d.repository}/pull/${q.pr_number}`} rel="noreferrer">Pull request #{q.pr_number}</a> by <User login={q.login} /></b>
+                      <p><b><GitHub href={`https://github.com/${d.repository}/pull/${q.pr_number}`}>Pull request #{q.pr_number}</GitHub> by <User login={q.login} /></b>
                         {plural(q.functions, "function")}, {bytes(q.bytes)}. {q.built === q.functions ? "All in your build, credit follows." : q.built ? `${num(q.built)} in your build so far.` : "Waiting for you to merge."}</p>
                       <Reject id={`#${q.pr_number}`} n={q.functions} which={{ pr_number: q.pr_number }} />
                     </li>
@@ -116,7 +113,7 @@ function Pictures({ p }: { p: Mine }) {
                 <p><b>{!ext ? "None yet, visitors see this generated one" : !live ? `Found ${kind}.${ext}, waiting for approval` : p.art!.revision === p.last_revision ? "Visitors see this one" : "Approved. A changed picture waits for approval first"}</b></p>
                 <p>{where} {shape}, up to {most}.</p>
                 <p>Name the file <code>{kind}.png</code>, <code>{kind}.jpg</code> or <code>{kind}.webp</code>.{ext && <> If the ending changes, delete the old <code>{kind}.{ext}</code>.</>}</p>
-                <a className="button" href={upload} target="_blank" rel="noreferrer">{ext ? `Replace ${kind} on GitHub` : `Add a ${kind} on GitHub`}</a>
+                <GitHub className="button" href={upload} newTab>{ext ? `Replace ${kind} on GitHub` : `Add a ${kind} on GitHub`}</GitHub>
               </div>
             </li>
           );
@@ -128,15 +125,8 @@ function Pictures({ p }: { p: Mine }) {
 }
 
 const STATUS: Record<string, string> = {
-  draft: "Not submitted yet", pending: "Waiting for approval", approved: "Listed", rejected: "Not approved", suspended: "Suspended",
+  draft: "Setting up", pending: "Waiting for approval", approved: "Listed", rejected: "Not approved",
 };
-
-const Setup = ({ n, title, done, children }: { n: number; title: string; done: boolean; children: ReactNode }) => (
-  <li className={done ? "done" : undefined}>
-    <span className="n" aria-hidden="true">{done ? "✓" : n}</span>
-    <div><h4>{title}{done && <span className="sr"> (done)</span>}</h4>{children}</div>
-  </li>
-);
 
 /** Everything here lives in the repository, so the site needs no uploads. */
 const Extras = ({ p }: { p: Mine }) => (
@@ -160,48 +150,62 @@ const Extras = ({ p }: { p: Mine }) => (
   </>
 );
 
+const Head = ({ p, children }: { p: Mine; children: ReactNode }) => (
+  <div className="managed-head">
+    <h2 id={`m-${p.slug}`}>{p.name}</h2>
+    <p>{children}</p>
+    <p className="row"><Repo name={p.repo_full_name} /> <span>Version {p.target}</span></p>
+  </div>
+);
+
+/** Off the site at once, with one confirmation, and only as final as the maintainer wants. */
+function Remove({ p, busy, remove }: { p: Mine; busy: boolean; remove: () => void }) {
+  const [asking, ask] = useState(false);
+  return (
+    <section className="remove">
+      <h3>Remove my project</h3>
+      {asking ? (
+        <>
+          <p>{p.name} disappears from this site now. Nobody can take new work, and pieces being worked on are called back. Your repository is not touched, and you can bring the project back later.</p>
+          <p className="row"><button type="button" className="danger" disabled={busy} onClick={remove}>Yes, remove it now</button><button type="button" className="quiet" onClick={() => ask(false)}>Keep it</button></p>
+        </>
+      ) : <button type="button" className="quiet" onClick={() => ask(true)}>Remove my project</button>}
+    </section>
+  );
+}
+
 function Manage({ p, reload }: { p: Mine; reload: () => Promise<void> }) {
-  const [token, setToken] = useState<string>();
   const [info, setInfo] = useState<string>();
   const { busy, run, message } = useAction();
   const act = (path: string, body: object, after?: (r: any) => void) =>
     void run(async () => { const r = await api(`/api/maintain/projects/${p.slug}${path}`, body); after?.(r); await reload(); });
-  const synced = Boolean(p.last_revision);
-  const submitted = p.status !== "draft" && p.status !== "rejected";
+  const synced = Boolean(p.last_revision), listed = p.status === "approved";
 
-  const setup = (
-    <ol className="setup">
-      <Setup n={1} title="Add the integration" done={synced}>
-        <p>Give this to your coding agent, then review the pull request it opens.</p>
-        <Copy text={onboarding(p.slug, p.target)} />
-      </Setup>
-      <Setup n={2} title="Sync your progress" done={synced}>
-        <p>The GitHub Actions workflow does this without a secret. To sync from anywhere else, create a token.</p>
-        <button type="button" className="quiet" disabled={busy} onClick={() => act("/sync-token", { label: "maintainer" }, (r) => setToken(r.token))}>Create sync token</button>
-        {token && <><p>Shown once. Set it as <code>LTD_SYNC_TOKEN</code>.</p><Copy text={token} /></>}
-      </Setup>
-      <Setup n={3} title="Submit for approval" done={submitted}>
-        <p>{submitted ? STATUS[p.status] : synced ? "A reviewer confirms the legal basis before your project is listed." : "Available after the first sync."}</p>
-        {!submitted && <button type="button" disabled={busy || !synced} onClick={() => act("/submit", {}, (r) =>
-          setInfo(r.eligibility.mature_enough && r.eligibility.recently_active ? "Submitted for review." : "Submitted. It is below the usual maturity or activity criteria, so it needs an exception."))}>Submit for approval</button>}
-      </Setup>
-    </ol>
+  if (p.status === "suspended") return (
+    <section className="card managed" aria-labelledby={`m-${p.slug}`}>
+      <Head p={p}><strong>{p.removed_at ? "Removed by you" : "Taken off the site by an admin"}</strong></Head>
+      {message}
+      {p.review_note && <p className="notice">Note: {p.review_note}</p>}
+      {p.removed_at ? (
+        <>
+          <p>It’s gone from this site. To clean up your repository too, delete the <code>.ltd</code> folder and <code>.github/workflows/ltd.yml</code>.</p>
+          <div><button type="button" className="quiet" disabled={busy} onClick={() => act("/restore", {})}>Bring it back</button></div>
+        </>
+      ) : <p>Questions? Write to <Mail subject={`About ${p.name}`} />.</p>}
+    </section>
   );
 
   return (
     <section className="card managed" aria-labelledby={`m-${p.slug}`}>
-      <div className="managed-head">
-        <h2 id={`m-${p.slug}`}>{p.name}</h2>
-        <p><strong>{STATUS[p.status] ?? p.status}{p.paused ? ", paused" : ""}</strong> <Repo name={p.repo_full_name} /> {p.target}</p>
-        {p.stats && <p>{percent(p.stats.matched_bytes, p.stats.total_bytes)} matched across {num(p.stats.total)} functions</p>}
-        <div className="strip"><Field total={p.stats?.total_bytes ?? 0} matched={p.stats?.matched_bytes ?? 0} pitch={9} label={p.stats ? `${percent(p.stats.matched_bytes, p.stats.total_bytes)} matched` : "Not synced yet"} /></div>
-      </div>
+      <Head p={p}><strong>{STATUS[p.status] ?? p.status}{p.paused ? ", paused" : ""}</strong>{p.stats && <> · {percent(p.stats.matched_bytes, p.stats.total_bytes)} matched across {num(p.stats.total)} functions</>}</Head>
+      {synced && <div className="strip"><Field total={p.stats?.total_bytes ?? 0} matched={p.stats?.matched_bytes ?? 0} pitch={9} label={p.stats ? `${percent(p.stats.matched_bytes, p.stats.total_bytes)} matched` : "Not synced yet"} /></div>}
       {p.review_note && <p className="notice">Reviewer note: {p.review_note}</p>}
       {message}
       {info && <p className="notice" role="status">{info}</p>}
-      {!submitted && setup}
+      {!listed && <Checklist p={p} reload={reload} />}
 
       {synced && !p.art_cover && !p.art_banner && <Pictures p={p} />}
+      {synced && <>
       <h3>Review queue</h3>
       <Submissions slug={p.slug} />
       <p><button type="button" className="quiet" disabled={busy} onClick={() => act("/reconcile", {}, (r) => setInfo(`Checked ${r.checked} pull requests, accepted ${r.accepted}.`))}>Check merged pull requests</button></p>
@@ -225,43 +229,10 @@ function Manage({ p, reload }: { p: Mine; reload: () => Promise<void> }) {
       </ul>
       {synced && (p.art_cover || p.art_banner) && <Pictures p={p} />}
       <Extras p={p} />
-      {submitted && <details><summary>Integration and sync token</summary>{setup}</details>}
+      </>}
+      {listed && <details><summary>Setup message and sync token</summary><Checklist p={p} reload={reload} /></details>}
+      <Remove p={p} busy={busy} remove={() => act("/remove", {})} />
     </section>
-  );
-}
-
-function Register({ meta, reload }: { meta?: Meta; reload: () => Promise<void> }) {
-  const { busy, run, message } = useAction();
-  const fields: [string, string, string][] = [
-    ["repo", "GitHub repository you administer", "owner/project"],
-    ["name", "Project name", ""],
-    ["slug", "Short ID for its address", "my-project"],
-    ["summary", "One-line summary", ""],
-    ["target", "Target or game version", "us-1.0"],
-    ["arch", "CPU architecture", "mips"],
-    ["compiler", "Compiler", ""],
-  ];
-  return (
-    <form className="register" onSubmit={(e) => {
-      const { accept, ...v } = formData(e);
-      void run(async () => { await api("/api/maintain/projects", { ...v, accept_terms: accept }); await reload(); });
-    }}>
-      <div className="fields">{fields.map(([name, label, hint]) => <label key={name}>{label}<input name={name} placeholder={hint} required autoComplete="off" /></label>)}
-        <label>Platform
-          <select name="platform" required defaultValue="" disabled={!meta}>
-            <option value="" disabled>Choose one</option>
-            {Object.entries(meta?.platforms ?? {}).map(([group, names]) => <optgroup key={group} label={group}>{names.map((n) => <option key={n}>{n}</option>)}</optgroup>)}
-          </select>
-        </label>
-      </div>
-      <fieldset className="policy">
-        <legend>AI-assisted contribution policy</legend>
-        {meta ? <p>{meta.terms.text}</p> : <p className="muted">Loading the policy</p>}
-        <label className="check"><input type="checkbox" name="accept" value={meta?.terms.version} required disabled={!meta} /><span>I accept this policy, and I have the right to offer this project for contributions.</span></label>
-      </fieldset>
-      {message}
-      <button className="large" disabled={busy || !meta}>Register project</button>
-    </form>
   );
 }
 
@@ -271,11 +242,33 @@ export default function Maintain({ me }: { me: State<Me> }) {
   return (
     <section className="page wide">
       <h1>Bring your project</h1>
-      <p className="intro">Get small pull requests from people’s AI agents. You review and merge as usual, and you can pause at any time. We store sizes, hashes and match results, never your code.</p>
+      <p className="intro">Get small pull requests from people’s AI agents. You review and merge as usual, and you can pause or leave at any time. Your own AI does the setup from one message.</p>
       {me.data ? <Dashboard meta={meta.data} /> : me.error ? <SignIn meta={meta.data} /> : <Load state={{}}>{() => null}</Load>}
+      {me.error && <Overview />}
     </section>
   );
 }
+
+/** For whoever wants to know what they are getting into before signing in. */
+const Overview = () => (
+  <>
+    <section>
+      <h2>How it goes</h2>
+      <ol className="how">
+        <li><b>Pick your repository.</b> Choose it from a list and check a few details we filled in.</li>
+        <li><b>Give your AI one message.</b> It adds the files below and opens a pull request.</li>
+        <li><b>Review and merge.</b> Your progress shows up here by itself.</li>
+        <li><b>Ask to be listed.</b> A person takes a quick look, and volunteers can start.</li>
+      </ol>
+    </section>
+    <Adds />
+    <section>
+      <h2>The message your AI gets</h2>
+      <p>With made-up values. Yours has your own project’s filled in.</p>
+      <div className="copy"><Readable text={prompt({ slug: "my-game", repo_full_name: "you/my-game", default_branch: "main", target: "us" })} /></div>
+    </section>
+  </>
+);
 
 function Dashboard({ meta }: { meta?: Meta }) {
   const mine = useApi<{ projects: Mine[] }>("/api/maintain/projects");
@@ -284,14 +277,13 @@ function Dashboard({ meta }: { meta?: Meta }) {
       {(d) => {
         const form = (
           <>
-            <p>The project must be a public repository, and original, openly licensed or explicitly authorised. A reviewer confirms this before it is listed.</p>
             <Register key={d.projects.length} meta={meta} reload={mine.reload} />
           </>
         );
         return (
           <>
             {d.projects.map((p) => <Manage key={p.slug} p={p} reload={mine.reload} />)}
-            {d.projects.length ? <details className="another"><summary>Register another project</summary>{form}</details> : <><h2>Register a project</h2>{form}</>}
+            {d.projects.length ? <details className="another"><summary>Add another project</summary>{form}</details> : <>{form}<Overview /></>}
           </>
         );
       }}

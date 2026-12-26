@@ -30,6 +30,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       id: 1001, full_name: REPO, private: false, fork: false, default_branch: "main",
       pushed_at: new Date().toISOString(), license: null, permissions: { admin: who === "maintainer" },
     });
+  if (url.pathname === "/user/repos")
+    return Response.json(who === "maintainer" ? [{ full_name: REPO, private: false, fork: false, description: "Practice copy", topics: ["gba"], permissions: { admin: true } }] : []);
+  if (url.pathname === `/repos/${REPO}/pulls`) return Response.json([]);
   return new Response("not found", { status: 404 });
 }) as typeof fetch;
 

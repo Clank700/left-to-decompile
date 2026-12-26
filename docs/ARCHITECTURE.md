@@ -32,7 +32,9 @@ See [PROTOCOL.md](PROTOCOL.md) for the wire format and credit rules.
 | GitHub Actions OIDC for CI sync | No shared secret to store or leak; binds reports to repository id, default branch and commit. |
 | Credit needs a matching report **and** a merged PR by the claimant naming the claim | Either alone can be forged or belong to someone else. |
 | GitHub OAuth with no scopes | Only identity and public data are needed. Public repositories only. |
-| Projects need a recorded legal basis: original, open-licensed or authorised | There is no class under which an unlicensed commercial game can be admitted. |
+| Projects are listed as original, open-licensed, authorised or community decompilation | Community means no permission from the rights holder. LTD only coordinates, says so on the project page, and hosts nothing. Stored in `projects.basis`; older rows fall back to `legal_basis`. Not reviewed by a lawyer. |
+| Removal is one step for the maintainer, the admin and by email for anyone else | `src/worker/delist.ts` ends claims and sync tokens. `removed_at` marks a removal by the maintainer, which an admin cannot undo. |
+| Prompts start with fixed safety rules | Repositories are untrusted input to agents. This lowers the risk of prompt injection; it cannot rule it out. |
 | In-isolate memo for public reads | The Cache API has no effect on `workers.dev`. |
 
 ## Trust boundaries and threats

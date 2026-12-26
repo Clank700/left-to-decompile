@@ -75,14 +75,10 @@ These exist now, independent of the plan:
 - **Marathons:** not opt-in. Only for projects everyone can take part in (no local game needed);
   anyone who still cannot falls back to normal allocation. The eligibility rule is not built.
 
-## Wanted by the Operator, not built
+## Built on 2026-12-26 (branch `release-ready`)
 
-- **Admit community decompilations for coordination.** The live rules (original, open-licensed or
-  rights-holder-authorised) are too strict: LTD hosts nothing, so it organises rather than
-  distributes. Hosting nothing lowers the legal risk but does not remove it. Needs a new admission
-  basis (migration), new legal page wording, and a look by a lawyer before public use.
-- **Frictionless removal.** A maintainer removes their project with one button; anyone else gets a
-  visible "ask for removal" route on every project page that needs no account, and the admin can
-  delist in one step. Needs a public contact address from the Operator.
+- **Community decompilations** can be admitted, for coordination only. A lawyer should look at this before public use.
+- **Frictionless removal**: a button for the maintainer, one step for the admin, an email link on every project page.
+- **Onboarding**: repository list, prefilled form, one message for the maintainer's agent, live checklist.
 
 A local role-play of the whole flow is in [poc/demo](../../poc/demo/README.md).

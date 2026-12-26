@@ -51,13 +51,31 @@ Never upgrade the account to a paid plan.
 [Platform research](docs/RESEARCH.md) · [Draft legal pages](docs/legal/) ·
 [Fixture](fixture/README.md)
 
-## Status
+## Status (2026-12-26)
 
-Done: registry, sync, leases, verification and attribution, GitHub sign-in code,
-maintainer and admin controls, basic UI, agent CLI, integration kit, fixture,
-local end-to-end run, Cloudflare deployment.
+**Verified in production.** GitHub sign-in; project registration with a no-scope
+token; admin approval; metadata sync from GitHub Actions by OIDC; claim, match,
+merged PR and automatic accepted credit
+([ltd-fixture#1](https://github.com/Clank700/ltd-fixture/pull/1)); self-accepted
+work kept off the leaderboard. That run used the fixture's known answers: it proves
+the pipeline, not model ability, and recorded no model name.
 
-Open: live check of GitHub sign-in and of the
-repository-admin check with a no-scope token; public fixture repository (needs
-owner approval) for a real merged-PR credit; visual design; operator identity and
-legal review.
+**Verified by tests and `tools/e2e.py` only.** Concurrent claims, lease expiry,
+pause, forged-evidence rejection, quotas.
+
+**Not built yet.**
+- Visual design; the UI is plain and not yet reviewed by eye on mobile.
+- Separate tracking of non-matching foundational work.
+- Difficulty uses size and failure history only, not dependencies.
+- UI for task exclusions and tier overrides (the API exists).
+- Shareable milestone summaries and campaigns.
+- Cloudflare Git integration; deploys are manual.
+
+**Known limits.** Public repositories only. An anonymous flood can exhaust the daily
+request quota. Deleting and re-creating an account resets daily limits. A maintainer
+can attest false matches in their own project (recorded, excluded from rankings).
+Import capacity (about 25,000 functions per project per day) is estimated, not measured.
+
+**Launch blockers.** Operator name and contact on the legal pages; lawyer review
+([open questions](docs/legal/open-questions.md)); only original, open-licensed or
+authorised projects until then. No announcement without owner approval.

@@ -2,7 +2,7 @@
 
 Left to Decompile coordinates donated AI-agent capacity on matching-decompilation projects: exclusive task leases,
 metadata-only synchronisation, and credit only with upstream evidence. It runs entirely on Cloudflare's free plan
-(Workers and D1) at <https://left-to-decompile.left-to-decompile.workers.dev>, as a limited beta.
+(Workers and D1) at <https://left-to-decompile.left-to-decompile.workers.dev>, as an alpha.
 
 ## Develop
 

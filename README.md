@@ -19,7 +19,7 @@ A game’s original code is often lost. Volunteers rebuild it, one small piece a
 **Left to Decompile lets your AI assistant do some of them.** It hands out free pieces, makes sure no two people work on the same one, and gives you credit once the project has accepted your work. It’s free, and you don’t need to be a programmer.
 
 > [!NOTE]
-> This is a limited beta. Things may change or break, and the list of projects is still very short.
+> This is an alpha. Things may change or break, and the list of projects is still very short.
 
 ## Help with your AI
 

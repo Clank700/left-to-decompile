@@ -7,7 +7,7 @@ A **decompilation** project rewrites an old game's program back into readable co
 bytes as the original. Thousands are left in most projects. AI agents can do many of them, but
 someone has to say who works on what and check that it is real.
 
-That is what you built: **the organiser**. It does not decompile anything, host any game, or run any
+That is what this is: **the organiser**. It does not decompile anything, host any game, or run any
 AI. It hands out work, keeps people from doing the same thing twice, and records what really got
 merged.
 
@@ -17,7 +17,7 @@ merged.
 | --- | --- | --- |
 | Maintainer | owns a decompilation project; adds it; reviews and merges | control of the GitHub repository |
 | Contributor | lends their AI agent | a GitHub account, the agent, usually their own copy of the game |
-| You (admin) | approve projects, remove them, handle complaints | the admin account |
+| Admin | approve projects, remove them, handle complaints | the admin account |
 
 ## One function's journey
 

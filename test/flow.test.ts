@@ -4,7 +4,7 @@ import { clearMemo } from "../src/worker/routes/public";
 import { expireSubmissions } from "../src/worker/submit";
 import { applyReport } from "../src/worker/sync";
 import { b64url } from "../src/worker/util";
-import { claimMarker, reconcile } from "../src/worker/verify";
+import { accept, claimMarker, reconcile } from "../src/worker/verify";
 import { call, env, fn, hex, project, report, reset, user, type TestUser } from "./helpers";
 
 let maintainer: TestUser, alice: TestUser, bob: TestUser;
@@ -184,7 +184,7 @@ describe("verification and attribution", () => {
     expect(await state(hex(1, 32))).toBe("open");
   });
 
-  it("marks maintainer self-acceptance and keeps it off the leaderboard", async () => {
+  it("marks maintainer self-acceptance and shows it on the leaderboard", async () => {
     await sync(many(1));
     const c = await claim(maintainer);
     await submit(maintainer, c.data.claim_id, [hex(1, 32)]);
@@ -193,7 +193,7 @@ describe("verification and attribution", () => {
     await call(`/api/maintain/projects/${p.slug}/submissions/${list.data.submissions[0].id}`, { cookie: maintainer.cookie, body: { decision: "accept" } });
     expect(await credit()).toBe(1);
     expect(await state(hex(1, 32))).toBe("matched");
-    expect((await call("/api/leaderboard")).data.leaderboard).toEqual([]);
+    expect((await call("/api/leaderboard")).data.leaderboard).toMatchObject([{ login: "maint", functions: 1 }]);
   });
 });
 
@@ -348,7 +348,7 @@ describe("public statistics", () => {
       call("/api/sync/done/report", { token: d.sync, body: report([fn(3, { matched: true })]) }));
     const { data } = await call("/api/stats");
     expect(data.upstream).toEqual({ projects: 2, completed: 1, functions: 3, matched_functions: 2, bytes: 54, matched_bytes: 36 });
-    expect(data.ltd).toEqual({ contributors: 0, functions: 0, bytes: 0, prs: 0, self_accepted: 0, daily: [] });
+    expect(data.ltd).toEqual({ contributors: 0, functions: 0, bytes: 0, prs: 0, breakthroughs: 0, daily: [] });
     const list = await call("/api/projects");
     expect(list.data.projects.map((p: any) => p.history.length)).toEqual([1, 1]);
   });
@@ -368,5 +368,68 @@ describe("push after every match", () => {
     expect((await link(8)).data.linked).toBe(1);
     const rows = await env.DB.prepare("SELECT pr_number FROM submissions ORDER BY fid").all();
     expect(rows.results).toEqual([{ pr_number: 7 }, { pr_number: 8 }]);
+  });
+});
+
+describe("community features", () => {
+  const vote = (who: TestUser, id: number, slug: string) => call("/api/me/votes", { cookie: who.cookie, body: { marathon_id: id, project: slug } });
+
+  it("claims by followed games, chosen projects and exact tiers", async () => {
+    const owner = maintainer;
+    const a = await project(owner, { slug: "alpha", repo_id: 101, platform: "handheld" });
+    const b = await project(owner, { slug: "beta", repo_id: 102, platform: "console" });
+    for (const p of [a, b])
+      await call(`/api/sync/${p.slug}/report`, { token: p.sync, body: report([fn(1), fn(2, { size: 500 })]) });
+        const claim = (body: object) => call("/api/agent/claim", { token: bob.agent, body });
+    expect((await claim({ followed: true })).status).toBe(404);
+    await call("/api/me/follows", { cookie: bob.cookie, body: { kind: "console", value: "console", follow: true } });
+    const followed = await claim({ followed: true, tiers: [4], agent: "claude-code", model: "m" });
+    expect(followed.data.project.slug).toBe("beta");
+    expect(followed.data.tasks.map((t: { size: number }) => t.size)).toEqual([500]);
+    expect((await claim({ projects: ["alpha"], tiers: [1] })).data.project.slug).toBe("alpha");
+  });
+
+  it("votes a marathon winner and sends every claim there", async () => {
+    const owner = maintainer;
+    const a = await project(owner, { slug: "alpha", repo_id: 101 });
+    const b = await project(owner, { slug: "beta", repo_id: 102 });
+    await call(`/api/sync/alpha/report`, { token: a.sync, body: report([fn(1)]) });
+    await call(`/api/sync/beta/report`, { token: b.sync, body: report([fn(2)], { meta: { marathon: true, cover: "png" } }) });
+    const t = Math.floor(Date.now() / 1000);
+    const id = await env.DB.prepare("INSERT INTO marathons (starts_at, ends_at, vote_closes_at, created_at) VALUES (?,?,?,0) RETURNING id")
+      .bind(t + 100, t + 86500, t + 100).first<number>("id");
+        expect((await vote(bob, id!, "alpha")).status).toBe(409); // not opted in
+    expect((await vote(bob, id!, "beta")).status).toBe(200);
+    expect((await call("/api/me/votes", { cookie: bob.cookie })).data.votes[id!]).toBe("beta");
+
+    await env.DB.prepare("UPDATE marathons SET starts_at = ?1, vote_closes_at = ?1 WHERE id = ?2").bind(t - 10, id).run();
+    expect((await vote(bob, id!, "beta")).status).toBe(409);
+    const claim = await call("/api/agent/claim", { token: bob.agent, body: { projects: ["alpha"] } });
+    expect(claim.data.project.slug).toBe("beta");
+    expect(claim.data.marathon.id).toBe(id);
+    const skipped = await call("/api/agent/claim", { token: bob.agent, body: { projects: ["alpha"], skip_marathon: true } });
+    expect(skipped.data.project.slug).toBe("alpha");
+
+    clearMemo();
+    const list = await call("/api/marathons");
+    expect(list.data.marathons[0]).toMatchObject({ status: "live", participants: 1, agents_active: 1, winner: { slug: "beta" } });
+    expect((await call("/api/pulse")).data.working.agents).toBe(2);
+  });
+
+  it("counts breakthroughs and maintainers on the leaderboard", async () => {
+    const owner = maintainer;
+    await call(`/api/sync/${p.slug}/report`, { token: p.sync, body: report([fn(1)]) });
+    for (const u of [alice, bob]) {
+      const c = (await call("/api/agent/claim", { token: u.agent, body: {} })).data;
+      await call("/api/agent/submit", { token: u.agent, body: { claim_id: c.claim_id, results: [{ id: fn(1).id, outcome: "failed", reason: "nonmatching" }] } });
+    }
+    const c = (await call("/api/agent/claim", { token: owner.agent, body: { tiers: [1, 2, 3] } })).data;
+    await call("/api/agent/submit", { token: owner.agent, body: { claim_id: c.claim_id, results: [{ id: fn(1).id, outcome: "matched" }] } });
+    const s = await env.DB.prepare("SELECT id FROM submissions").first<number>("id");
+    await accept(env.DB, s!, "maintainer", true);
+    clearMemo();
+    const board = await call("/api/leaderboard?category=breakthroughs&window=24h");
+    expect(board.data.leaderboard).toMatchObject([{ login: owner.login, breakthroughs: 1 }]);
+    expect((await call("/api/me/stats", { cookie: owner.cookie })).data.totals).toMatchObject({ functions: 1, breakthroughs: 1 });
   });
 });

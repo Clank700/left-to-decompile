@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { reviewSchema } from "../../shared/protocol";
+import { MARATHON_SECONDS, marathonSchema, reviewSchema } from "../../shared/protocol";
 import { requireUser } from "../auth";
 import { ApiError, audit, body, isAdmin, now, type Ctx } from "../util";
 
@@ -13,7 +13,7 @@ export const adminRoutes = new Hono<Ctx>()
   .get("/projects", async (c) => {
     const { results } = await c.env.DB.prepare(
       `SELECT p.slug, p.name, p.summary, p.status, p.legal_basis, p.repo_full_name, p.target, p.compiler,
-              p.last_revision, p.stats_json, p.terms_version, p.terms_accepted_at, u.login AS maintainer
+              p.last_revision, p.stats_json, p.marathon_ready, p.art_cover, p.art_banner, p.art_json, p.terms_version, p.terms_accepted_at, u.login AS maintainer
        FROM projects p JOIN users u ON u.id = p.maintainer_id
        ORDER BY p.status = 'pending' DESC, p.id DESC LIMIT 200`,
     ).all<Record<string, unknown> & { stats_json: string | null }>();
@@ -27,7 +27,10 @@ export const adminRoutes = new Hono<Ctx>()
     const status = { approve: "approved", reject: "rejected", suspend: "suspended" }[req.decision];
     const { meta } = await c.env.DB.prepare(
       `UPDATE projects SET status = ?1, legal_basis = COALESCE(?2, legal_basis), review_note = ?3,
-         instructions_revision = CASE WHEN ?1 = 'approved' THEN last_revision ELSE instructions_revision END
+         instructions_revision = CASE WHEN ?1 = 'approved' THEN last_revision ELSE instructions_revision END,
+         -- Only art an admin has seen is shown; approving again picks up newer files.
+         art_json = CASE WHEN ?1 = 'approved'
+           THEN json_object('revision', last_revision, 'cover', art_cover, 'banner', art_banner) ELSE art_json END
        WHERE slug = ?4`,
     )
       .bind(status, req.legal_basis ?? null, req.note ?? null, slug)
@@ -35,6 +38,38 @@ export const adminRoutes = new Hono<Ctx>()
     if (!meta.changes) throw new ApiError(404, "unknown_project");
     await audit(c.env.DB, c.get("user").id, `project_${status}`, `${slug} ${req.legal_basis ?? ""}`);
     return c.json({ status });
+  })
+  .get("/marathons", async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT m.id, m.starts_at, m.ends_at, m.vote_closes_at, m.cancelled, p.slug AS winner,
+              (SELECT COUNT(*) FROM marathon_votes v WHERE v.marathon_id = m.id) AS votes
+       FROM marathons m LEFT JOIN projects p ON p.id = m.winner_project_id ORDER BY m.starts_at DESC LIMIT 50`,
+    ).all();
+    return c.json({ marathons: results });
+  })
+  .post("/marathons", async (c) => {
+    const req = await body(c, marathonSchema);
+    const ends = req.starts_at + MARATHON_SECONDS;
+    if (req.vote_closes_at <= now() || req.vote_closes_at > req.starts_at)
+      throw new ApiError(400, "invalid", "Voting must close in the future and no later than the start.");
+    const clash = await c.env.DB.prepare("SELECT 1 FROM marathons WHERE cancelled = 0 AND starts_at < ? AND ends_at > ?")
+      .bind(ends, req.starts_at)
+      .first();
+    if (clash) throw new ApiError(409, "overlap", "Another marathon already covers that time.");
+    const id = await c.env.DB.prepare(
+      "INSERT INTO marathons (starts_at, ends_at, vote_closes_at, created_at) VALUES (?,?,?,?) RETURNING id",
+    )
+      .bind(req.starts_at, ends, req.vote_closes_at, now())
+      .first<number>("id");
+    await audit(c.env.DB, c.get("user").id, "marathon_created", String(id));
+    return c.json({ id }, 201);
+  })
+  .post("/marathons/:id/cancel", async (c) => {
+    await c.env.DB.prepare("UPDATE marathons SET cancelled = 1 WHERE id = ? AND ends_at > ?")
+      .bind(Number(c.req.param("id")), now())
+      .run();
+    await audit(c.env.DB, c.get("user").id, "marathon_cancelled", c.req.param("id"));
+    return c.json({ ok: true });
   })
   .post("/intake", async (c) => {
     const { intake } = await body(c, z.strictObject({ intake: z.enum(["open", "closed"]) }));

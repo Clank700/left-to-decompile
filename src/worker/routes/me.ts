@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { LIMITS, tokenSchema } from "../../shared/protocol";
+import { followSchema, LIMITS, tokenSchema, voteSchema } from "../../shared/protocol";
+import { settle } from "../marathon";
 import { requireUser } from "../auth";
 import { ApiError, audit, body, isAdmin, now, randomToken, sha256Hex, type Ctx } from "../util";
 
@@ -29,9 +30,72 @@ export async function mintToken(
 
 export const meRoutes = new Hono<Ctx>()
   .use(requireUser)
-  .get("/", (c) => {
+  .get("/", async (c) => {
     const u = c.get("user");
-    return c.json({ login: u.login, avatar_url: u.avatar_url, public_profile: Boolean(u.public_profile), admin: isAdmin(c.env, u) });
+    const { results: follows } = await c.env.DB.prepare("SELECT kind, value FROM follows WHERE user_id = ?").bind(u.id).all();
+    return c.json({ login: u.login, avatar_url: u.avatar_url, public_profile: Boolean(u.public_profile), admin: isAdmin(c.env, u), follows });
+  })
+  .post("/follows", async (c) => {
+    const f = await body(c, followSchema);
+    const id = c.get("user").id;
+    if (!f.follow)
+      await c.env.DB.prepare("DELETE FROM follows WHERE user_id = ? AND kind = ? AND value = ?").bind(id, f.kind, f.value).run();
+    else {
+      const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM follows WHERE user_id = ?").bind(id).first<number>("n");
+      if ((count ?? 0) >= LIMITS.followsPerUser) throw new ApiError(429, "too_many_follows");
+      await c.env.DB.prepare("INSERT INTO follows (user_id, kind, value) VALUES (?,?,?) ON CONFLICT DO NOTHING")
+        .bind(id, f.kind, f.value)
+        .run();
+    }
+    return c.json({ ok: true });
+  })
+  .get("/votes", async (c) => {
+    const { results } = await c.env.DB.prepare(
+      "SELECT v.marathon_id, p.slug FROM marathon_votes v JOIN projects p ON p.id = v.project_id WHERE v.user_id = ?",
+    )
+      .bind(c.get("user").id)
+      .all<{ marathon_id: number; slug: string }>();
+    return c.json({ votes: Object.fromEntries(results.map((v) => [v.marathon_id, v.slug])) });
+  })
+  .post("/votes", async (c) => {
+    const req = await body(c, voteSchema);
+    await settle(c.env.DB);
+    // Eligibility and the deadline are checked inside the write.
+    const { meta } = await c.env.DB.prepare(
+      `INSERT INTO marathon_votes (marathon_id, user_id, project_id, voted_at)
+       SELECT m.id, ?2, p.id, ?4 FROM marathons m, projects p
+       WHERE m.id = ?1 AND m.cancelled = 0 AND m.vote_closes_at > ?4
+         AND p.slug = ?3 AND p.status = 'approved' AND p.marathon_ready = 1
+       ON CONFLICT (marathon_id, user_id) DO UPDATE SET project_id = excluded.project_id, voted_at = excluded.voted_at`,
+    )
+      .bind(req.marathon_id, c.get("user").id, req.project, now())
+      .run();
+    if (!meta.changes) throw new ApiError(409, "vote_closed", "Voting is closed or that project is not taking part.");
+    return c.json({ ok: true });
+  })
+  .get("/stats", async (c) => {
+    const db = c.env.DB;
+    const id = c.get("user").id;
+    const [totals, pending, recent, marathons] = await db.batch([
+      db.prepare(
+        `SELECT COUNT(*) AS functions, COALESCE(SUM(size), 0) AS bytes, COUNT(DISTINCT project_id) AS projects,
+                COUNT(DISTINCT project_id || '#' || pr_number) AS prs, COALESCE(SUM(breakthrough), 0) AS breakthroughs
+         FROM submissions WHERE user_id = ? AND status = 'accepted'`,
+      ).bind(id),
+      db.prepare("SELECT COUNT(*) AS functions, COALESCE(SUM(size), 0) AS bytes FROM submissions WHERE user_id = ? AND status IN ('reported','verified')").bind(id),
+      db.prepare(
+        `SELECT p.slug AS project, p.name AS project_name, s.size, s.status, s.breakthrough, COALESCE(s.accepted_at, s.updated_at) AS at
+         FROM submissions s JOIN projects p ON p.id = s.project_id WHERE s.user_id = ? ORDER BY s.id DESC LIMIT 20`,
+      ).bind(id),
+      db.prepare(
+        `SELECT m.id, m.starts_at, p.name AS project_name, p.slug AS project,
+                (SELECT COUNT(*) FROM submissions s WHERE s.marathon_id = m.id AND s.user_id = ?1 AND s.status = 'accepted') AS functions
+         FROM marathons m JOIN projects p ON p.id = m.winner_project_id
+         WHERE m.id IN (SELECT marathon_id FROM claims WHERE user_id = ?1 AND marathon_id IS NOT NULL)
+         ORDER BY m.starts_at DESC`,
+      ).bind(id),
+    ]);
+    return c.json({ totals: totals!.results[0], pending: pending!.results[0], recent: recent!.results, marathons: marathons!.results });
   })
   .post("/profile", async (c) => {
     const { public_profile } = await body(c, z.strictObject({ public_profile: z.boolean() }));
@@ -68,12 +132,14 @@ export const meRoutes = new Hono<Ctx>()
   .get("/export", async (c) => {
     const db = c.env.DB;
     const id = c.get("user").id;
-    const [user, submissions, attempts] = await db.batch([
+    const [user, submissions, attempts, follows, votes] = await db.batch([
       db.prepare("SELECT github_id, login, created_at FROM users WHERE id = ?").bind(id),
       db.prepare("SELECT * FROM submissions WHERE user_id = ? ORDER BY id DESC LIMIT 5000").bind(id),
       db.prepare("SELECT * FROM attempts WHERE user_id = ? ORDER BY id DESC LIMIT 5000").bind(id),
+      db.prepare("SELECT kind, value FROM follows WHERE user_id = ?").bind(id),
+      db.prepare("SELECT marathon_id, project_id, voted_at FROM marathon_votes WHERE user_id = ?").bind(id),
     ]);
-    return c.json({ user: user!.results[0], submissions: submissions!.results, attempts: attempts!.results });
+    return c.json({ user: user!.results[0], submissions: submissions!.results, attempts: attempts!.results, follows: follows!.results, votes: votes!.results });
   })
   .delete("/", async (c) => {
     const db = c.env.DB;
@@ -82,6 +148,8 @@ export const meRoutes = new Hono<Ctx>()
     await db.batch([
       db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id),
       db.prepare("DELETE FROM tokens WHERE user_id = ?").bind(id),
+      db.prepare("DELETE FROM follows WHERE user_id = ?").bind(id),
+      db.prepare("DELETE FROM marathon_votes WHERE user_id = ?").bind(id),
       db.prepare("UPDATE claims SET expires_at = ?1 WHERE user_id = ?2 AND expires_at > ?1").bind(now(), id),
       db.prepare("UPDATE projects SET status = 'suspended', review_note = 'Maintainer account deleted.' WHERE maintainer_id = ?").bind(id),
       db.prepare(

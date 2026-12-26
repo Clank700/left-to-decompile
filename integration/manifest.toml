@@ -8,5 +8,17 @@ target = "v1"
 url = "https://ltd.example.org"
 # objdiff JSON report; relative paths are resolved from this manifest.
 report = "../build/objdiff/report.json"
+# Optional. Lets contributors follow every game in a series.
+# franchise = "Example Series"
 # Optional JSON of target-byte SHA-256 digests, nested by objdiff unit then symbol.
 # fingerprints = "target-fingerprints.json"
+
+# Optional art, placed beside this file and shown after an LTD admin approves it.
+# Use only images you have the right to publish.
+#   cover.png|jpg|webp    3:4 portrait, about 600x800, under 300 KB
+#   banner.png|jpg|webp   3:1 wide, about 1500x500, under 500 KB
+
+# Opt in to marathons: for 24 hours every contributor works on one project, voted
+# for by the community. Say ready only if you can review that many pull requests.
+# [marathon]
+# ready = true

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { claimRefSchema, claimSchema, LIMITS, linkPrSchema, submitSchema } from "../../shared/protocol";
 import { claimTasks, heartbeat, release } from "../allocate";
+import { live, settle } from "../marathon";
 import { requireAgent } from "../auth";
 import { linkPr, ownClaim, submitResults } from "../submit";
 import { ApiError, body, now, type Ctx } from "../util";
@@ -25,13 +26,27 @@ export const agentRoutes = new Hono<Ctx>()
       throw new ApiError(503, "intake_closed", "New work is not being assigned right now.");
 
     const scope = c.get("tokenProject");
+    // A running marathon takes every claim, whatever was selected.
+    await settle(db);
+    const marathon = req.skip_marathon ? null : await live(db);
+    if (marathon && scope !== null && scope !== marathon.project_id)
+      throw new ApiError(409, "marathon_running",
+        `A marathon for ${marathon.slug} is running and this token is limited to another project. Create an unrestricted token.`);
+
+    const wanted = req.projects ?? (req.project ? [req.project] : null);
     const { results: projects } = await db
       .prepare(
-        `SELECT id, slug, repo_full_name, default_branch, target, instructions_revision FROM projects
-         WHERE status = 'approved' AND paused = 0 AND (?1 IS NULL OR slug = ?1) AND (?2 IS NULL OR id = ?2)
+        `SELECT p.id, p.slug, p.repo_full_name, p.default_branch, p.target, p.instructions_revision FROM projects p
+         WHERE p.status = 'approved' AND p.paused = 0 AND (?2 IS NULL OR p.id = ?2)
+           AND (CASE WHEN ?5 IS NOT NULL THEN p.id = ?5 ELSE
+                  (?1 IS NULL OR p.slug IN (SELECT value FROM json_each(?1)))
+                  AND (?3 = 0 OR EXISTS (SELECT 1 FROM follows f WHERE f.user_id = ?4 AND
+                        ((f.kind = 'project' AND f.value = p.slug) OR (f.kind = 'console' AND f.value = p.platform)
+                         OR (f.kind = 'franchise' AND f.value = p.franchise))))
+                END)
          ORDER BY random() LIMIT 3`,
       )
-      .bind(req.project ?? null, scope)
+      .bind(wanted && JSON.stringify(wanted), scope, req.followed ? 1 : 0, c.get("user").id, marathon?.project_id ?? null)
       .all<Target>();
     if (!projects.length) throw new ApiError(404, "no_project", "No matching project is accepting work.");
 
@@ -40,10 +55,14 @@ export const agentRoutes = new Hono<Ctx>()
         projectId: p.id,
         userId: c.get("user").id,
         count: req.count,
-        minTier: req.min_tier,
-        maxTier: req.max_tier,
+        // An explicit list of tiers replaces the range.
+        minTier: req.tiers ? 1 : req.min_tier,
+        maxTier: req.tiers ? 6 : req.max_tier,
         model: req.model,
         effort: req.effort,
+        agent: req.agent,
+        tiers: req.tiers,
+        marathonId: marathon?.id,
       });
       if (claim)
         return c.json({
@@ -57,6 +76,7 @@ export const agentRoutes = new Hono<Ctx>()
             instructions_revision: p.instructions_revision,
           },
           pr_marker: claimMarker(claim.claim_id),
+          marathon: marathon ? { id: marathon.id, ends_at: marathon.ends_at } : null,
         });
     }
     return c.json({ claim_id: null, tasks: [], message: "No tasks available within your tier range and limits." });
@@ -90,7 +110,7 @@ export const agentRoutes = new Hono<Ctx>()
     const scope = c.get("tokenProject");
     const [claims, submissions] = await db.batch([
       db.prepare(
-        `SELECT x.id AS claim_id, p.slug AS project, x.expires_at, t.fid AS id, t.unit, t.size, t.tier
+        `SELECT x.id AS claim_id, p.slug AS project, p.target, x.expires_at, t.fid AS id, t.unit, t.size, t.tier
          FROM claims x JOIN tasks t ON t.claim_id = x.id JOIN projects p ON p.id = x.project_id
          WHERE x.user_id = ?1 AND x.created_at > ?3 AND x.expires_at > ?2 AND (?4 IS NULL OR x.project_id = ?4)`,
       ).bind(user, now(), now() - LIMITS.leaseMaxSeconds, scope),

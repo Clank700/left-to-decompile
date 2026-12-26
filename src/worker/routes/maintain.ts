@@ -64,7 +64,8 @@ export const maintainRoutes = new Hono<Ctx>()
   .get("/projects", async (c) => {
     const { results } = await c.env.DB.prepare(
       `SELECT slug, name, status, review_note, paused, lock_unit, max_active_tasks, repo_full_name, target,
-              last_revision, last_sync_at, stats_json FROM projects WHERE maintainer_id = ? ORDER BY id`,
+              last_revision, last_sync_at, stats_json, marathon_ready, franchise, art_cover, art_banner
+       FROM projects WHERE maintainer_id = ? ORDER BY id`,
     )
       .bind(c.get("user").id)
       .all<Record<string, unknown> & { stats_json: string | null }>();

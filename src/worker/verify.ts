@@ -111,7 +111,11 @@ export async function accept(db: D1Database, id: number, via: "pr" | "maintainer
     db
       .prepare(
         `UPDATE submissions SET status = 'accepted', accepted_via = ?2, self_accepted = ?3, accepted_at = ?4, updated_at = ?4,
-           verification = CASE WHEN verification = 'none' THEN 'maintainer' ELSE verification END
+           verification = CASE WHEN verification = 'none' THEN 'maintainer' ELSE verification END,
+           -- A breakthrough: at least two other contributors had given up on this exact version.
+           breakthrough = (SELECT COUNT(DISTINCT a.user_id) >= 2 FROM attempts a
+             WHERE a.project_id = submissions.project_id AND a.fid = submissions.fid AND a.user_id != submissions.user_id
+               AND a.fingerprint = submissions.fingerprint AND a.outcome = 'failed' AND a.reason IN ('nonmatching','too_hard'))
          WHERE id = ?1 AND status IN ('reported','verified')`,
       )
       .bind(id, via, self ? 1 : 0, t),

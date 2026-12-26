@@ -8,6 +8,8 @@ export interface ClaimRow {
   project_id: number;
   model: string | null;
   effort: string | null;
+  agent: string | null;
+  marathon_id: number | null;
   expires_at: number;
 }
 
@@ -15,7 +17,7 @@ export interface ClaimRow {
 export async function ownClaim(db: D1Database, userId: number, claimId: string, scope: number | null) {
   const claim = await db
     .prepare(
-      `SELECT id, user_id, project_id, model, effort, expires_at FROM claims
+      `SELECT id, user_id, project_id, model, effort, agent, marathon_id, expires_at FROM claims
        WHERE id = ?1 AND user_id = ?2 AND (?3 IS NULL OR project_id = ?3)`,
     )
     .bind(claimId, userId, scope)
@@ -43,11 +45,11 @@ export async function submitResults(db: D1Database, userId: number, req: z.outpu
     const attempt = db
       .prepare(
         `INSERT INTO attempts (project_id, fid, fingerprint, user_id, outcome, reason, tier, model, effort,
-           duration_s, tokens_in, tokens_out, created_at)
-         SELECT ?1, ?2, k.fingerprint, ?5, ?6, ?7, k.tier, ?8, ?9, ?10, ?11, ?12, ?4 ${held}`,
+           duration_s, tokens_in, tokens_out, created_at, agent)
+         SELECT ?1, ?2, k.fingerprint, ?5, ?6, ?7, k.tier, ?8, ?9, ?10, ?11, ?12, ?4, ?13 ${held}`,
       )
       .bind(...key, userId, r.outcome, r.reason ?? null, claim.model, claim.effort,
-        r.duration_s ?? null, r.tokens_in ?? null, r.tokens_out ?? null);
+        r.duration_s ?? null, r.tokens_in ?? null, r.tokens_out ?? null, claim.agent);
 
     let writes: D1PreparedStatement[];
     if (r.outcome === "matched") {
@@ -56,12 +58,13 @@ export async function submitResults(db: D1Database, userId: number, req: z.outpu
         db
           .prepare(
             `INSERT INTO submissions (project_id, fid, fingerprint, user_id, claim_id, size, tier, tier_version, status,
-               model, effort, duration_s, tokens_in, tokens_out, created_at, updated_at)
-             SELECT ?1, ?2, k.fingerprint, ?5, ?3, k.size, k.tier, k.tier_version, 'reported', ?6, ?7, ?8, ?9, ?10, ?4, ?4
+               model, effort, duration_s, tokens_in, tokens_out, created_at, updated_at, agent, marathon_id)
+             SELECT ?1, ?2, k.fingerprint, ?5, ?3, k.size, k.tier, k.tier_version, 'reported', ?6, ?7, ?8, ?9, ?10, ?4, ?4, ?11, ?12
              ${held}
              ON CONFLICT DO NOTHING`,
           )
-          .bind(...key, userId, claim.model, claim.effort, r.duration_s ?? null, r.tokens_in ?? null, r.tokens_out ?? null),
+          .bind(...key, userId, claim.model, claim.effort, r.duration_s ?? null, r.tokens_in ?? null, r.tokens_out ?? null,
+            claim.agent, claim.marathon_id),
         db
           .prepare(
             `UPDATE tasks SET state = 'submitted', claim_id = NULL

@@ -117,6 +117,13 @@ async function finishSync(db: D1Database, projectId: number, report: Report) {
     .bind(report.revision, t, projectId)
     .run();
   if (!meta.changes) return;
+  if (report.meta) {
+    const m = report.meta;
+    await db
+      .prepare("UPDATE projects SET marathon_ready = ?, franchise = ?, art_cover = ?, art_banner = ? WHERE id = ?")
+      .bind(m.marathon ? 1 : 0, m.franchise ?? null, m.cover ?? null, m.banner ?? null, projectId)
+      .run();
+  }
   await refreshStats(db, projectId);
   await db
     .prepare(

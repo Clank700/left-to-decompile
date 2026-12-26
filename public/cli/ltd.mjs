@@ -22,7 +22,7 @@ for (let i = 0; i < rest.length; i++) {
   args[key] = rest[i + 1] && !rest[i + 1].startsWith("--") ? rest[++i] : true;
 }
 
-const usage = "usage: ltd.mjs claim|heartbeat|submit|pr|release|status [options]  (see /docs)";
+const usage = "usage: ltd.mjs claim|resolve|heartbeat|submit|pr|release|status [options]  (see /docs)";
 if (!command || command === "help") {
   console.log(usage);
 } else {
@@ -63,17 +63,29 @@ const commands = {
   async claim() {
     const claim = await api("claim", {
       project: args.project,
+      projects: args.projects === undefined ? undefined : list("projects"),
+      followed: args.followed ? true : undefined,
+      skip_marathon: args["skip-marathon"] ? true : undefined,
       count: int("count"),
       min_tier: int("min-tier"),
       max_tier: int("max-tier"),
+      tiers: args.tiers === undefined ? undefined : list("tiers").map(Number),
       model: args.model,
       effort: args.effort,
+      agent: args.agent,
     });
-    if (args.report && claim.claim_id) {
-      const names = localNames(need("report"), claim.project.target);
-      claim.tasks = claim.tasks.map((t) => ({ ...t, ...(names.get(t.id) ?? { symbol: null }) }));
-    }
     out(claim);
+  },
+
+  /** Local names for functions already claimed. Claiming again would reserve more work. */
+  async resolve() {
+    const report = need("report");
+    const { active } = await api("status");
+    const names = new Map();
+    out(active.map((t) => {
+      if (!names.has(t.target)) names.set(t.target, localNames(report, t.target));
+      return { claim_id: t.claim_id, project: t.project, id: t.id, size: t.size, ...(names.get(t.target).get(t.id) ?? { symbol: null }) };
+    }));
   },
 
   async heartbeat() {

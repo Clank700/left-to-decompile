@@ -9,6 +9,11 @@ export interface ClaimRequest {
   maxTier: number;
   model?: string;
   effort?: string;
+  agent?: string;
+  /** Exact tiers wanted, on top of the range. */
+  tiers?: number[];
+  /** Set while claiming for a running marathon, which also raises the project's ceiling. */
+  marathonId?: number;
 }
 
 export interface ClaimedTask {
@@ -32,18 +37,19 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
   const results = await db.batch<ClaimedTask>([
     db
       .prepare(
-        `INSERT INTO claims (id, user_id, project_id, model, effort, created_at, expires_at, hard_expires_at)
-         SELECT ?1,?2,?3,?4,?5,?6,?7,?8
+        `INSERT INTO claims (id, user_id, project_id, model, effort, created_at, expires_at, hard_expires_at, agent, marathon_id)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?10,?11
          WHERE (SELECT COUNT(*) FROM claims WHERE user_id = ?2 AND created_at > ?6 - 86400) < ?9`,
       )
       .bind(id, req.userId, req.projectId, req.model ?? null, req.effort ?? null, t, expires, t + LIMITS.leaseMaxSeconds,
-        LIMITS.userClaimsPerDay),
+        LIMITS.userClaimsPerDay, req.agent ?? null, req.marathonId ?? null),
     db
       .prepare(
         `UPDATE tasks SET claim_id = ?1
          WHERE project_id = ?2 AND fid IN (
            SELECT c.fid FROM tasks c
            WHERE c.project_id = ?2 AND c.state = 'open' AND c.tier BETWEEN ?3 AND ?4
+             AND (?10 IS NULL OR c.tier IN (SELECT value FROM json_each(?10)))
              AND (c.claim_id IS NULL OR NOT EXISTS
                    (SELECT 1 FROM claims x WHERE x.id = c.claim_id AND x.expires_at > ?5))
              AND (SELECT p.lock_unit FROM projects p WHERE p.id = ?2 AND p.status = 'approved' AND p.paused = 0) IS NOT NULL
@@ -65,7 +71,7 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
                    WHERE x.user_id = ?6 AND x.created_at > ?5 - ?11 AND x.expires_at > ?5),
              ?9 - (SELECT COUNT(*) FROM submissions s
                    WHERE s.user_id = ?6 AND s.status IN ('reported','verified')),
-             COALESCE((SELECT p.max_active_tasks FROM projects p WHERE p.id = ?2), 0)
+             MIN(500, ?12 * COALESCE((SELECT p.max_active_tasks FROM projects p WHERE p.id = ?2), 0))
                - (SELECT COUNT(*) FROM claims x JOIN tasks o ON o.claim_id = x.id
                   WHERE x.project_id = ?2 AND x.expires_at > ?5)
            ))
@@ -82,8 +88,9 @@ export async function claimTasks(db: D1Database, req: ClaimRequest) {
         req.count,
         LIMITS.userActiveTasks,
         LIMITS.userPendingSubmissions,
-        null,
+        req.tiers ? JSON.stringify(req.tiers) : null,
         LIMITS.leaseMaxSeconds,
+        req.marathonId ? 4 : 1,
       ),
   ]);
 

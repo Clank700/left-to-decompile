@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { authRoutes } from "./auth";
+import { settle } from "./marathon";
 import { adminRoutes } from "./routes/admin";
 import { agentRoutes } from "./routes/agent";
 import { maintainRoutes } from "./routes/maintain";
@@ -45,6 +46,7 @@ export default {
   async scheduled(_event: ScheduledController, env: Env) {
     await expireSubmissions(env.DB);
     await env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()).run();
+    await settle(env.DB);
     await reconcile(env);
   },
 } satisfies ExportedHandler<Env>;

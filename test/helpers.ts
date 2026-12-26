@@ -11,7 +11,7 @@ export const hex = (n: number, len: number) => n.toString(16).padStart(len, "0")
 
 export async function reset() {
   await env.DB.batch(
-    ["users", "sessions", "tokens", "projects", "tasks", "claims", "submissions", "attempts", "snapshots", "audit"].map((t) =>
+    ["users", "sessions", "tokens", "projects", "tasks", "claims", "submissions", "attempts", "snapshots", "audit", "follows", "marathons", "marathon_votes"].map((t) =>
       env.DB.prepare(`DELETE FROM ${t}`),
     ),
   );

@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import protocol from "../../../docs/PROTOCOL.md?raw";
 
 // Only Markdown bundled from this repository is rendered; never user or project content.
-const legal = import.meta.glob<string>("../../../docs/legal/*.md", { query: "?raw", import: "default", eager: true });
+const legal = import.meta.glob<string>(["../../../docs/legal/*.md", "!../../../docs/legal/open-questions.md"], { query: "?raw", import: "default", eager: true });
 const Markdown = ({ source }: { source: string }) => (
   <article className="doc scroll" dangerouslySetInnerHTML={{ __html: marked.parse(source, { async: false }) }} />
 );
@@ -28,7 +28,7 @@ export function Legal({ page }: { page?: string }) {
     <>
       <h1>Legal and privacy</h1>
       <ul>
-        {Object.keys(legal).map(slugOf).filter((s) => s !== "open-questions").map((s) => (
+        {Object.keys(legal).map(slugOf).map((s) => (
           <li key={s}><Link href={`/legal/${s}`}>{s.replace(/-/g, " ")}</Link></li>
         ))}
       </ul>

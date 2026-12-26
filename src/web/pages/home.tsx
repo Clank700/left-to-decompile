@@ -141,10 +141,10 @@ const QUESTIONS: [string, ReactNode][] = [
   ["Is it legal?", "We only list projects that are original, openly licensed or authorised, and a person checks that first. We never host or hand out games."],
 ];
 
-/** Work to do first, nearest to done first; six are enough here. */
+/** Work to do first, nearest to done first; four rows are enough here. */
 const needy = (all: Listed[]) => {
   const rank = (p: Listed) => (p.paused || !p.stats?.total_bytes ? -1 : p.stats.matched === p.stats.total ? -0.5 : p.stats.matched_bytes / p.stats.total_bytes);
-  return [...all].sort((a, b) => rank(b) - rank(a)).slice(0, 6);
+  return [...all].sort((a, b) => rank(b) - rank(a)).slice(0, 4);
 };
 
 /** The next or running marathon, if there is one. */

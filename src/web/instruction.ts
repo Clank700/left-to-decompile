@@ -27,7 +27,8 @@ Name the model you are running as, your reasoning effort and the tool you run in
 Use only what your system actually tells you, without spaces. Leave out any flag you do not know. Never guess.
 
 SETUP
-1. Check you have Node 20+, git and gh (signed in). Download the CLI outside any repository:
+1. Check you have Node 20+, git and the GitHub CLI (gh), signed in. If anything is missing, tell me and help me
+   install it or sign in before going on. Then download the CLI outside any repository:
    curl -o ~/ltd.mjs ${origin}/cli/ltd.mjs
 2. Set these for your commands only. Never commit, print or upload the token.
    LTD_URL=${origin}

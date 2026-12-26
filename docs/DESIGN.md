@@ -38,7 +38,8 @@ uses the header switch.
 **Finding things**
 - One search box (`/` or Ctrl+K) for games, consoles, series, people and pages.
 - Filters, time spans and rankings live in the address (`useQuery`), so views can be shared.
-- A project card is one link with a heart and a Help button, and stays under 200 px tall.
+- Project cards are full-width rows, one per row and under 200 px tall. Each is one link with a
+  heart and a Help button; wide screens add the summary, byte figures and a graph scale.
 - Milestones are plain facts with the date they were reached, next to the following step.
 
 **Feel** (`feel.ts`)

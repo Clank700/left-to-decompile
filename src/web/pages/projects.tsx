@@ -29,7 +29,8 @@ export function Card({ project: p }: { project: Listed }) {
       <div className="about">
         <p className="meta">{p.platform}{p.paused ? <strong>Paused</strong> : null}</p>
         <h3><Link href={`/projects/${p.slug}`}>{p.name}</Link></h3>
-        {known && <p className="now"><b className="big">{percent(s.matched_bytes, s.total_bytes)}</b><span>{left ? `${plural(left, "piece")} left` : "All done"}</span></p>}
+        <p className="roomy-only summary">{p.summary}</p>
+        {known && <p className="now"><b className="big">{percent(s.matched_bytes, s.total_bytes)}</b><span><span className="roomy-only">{bytes(s.matched_bytes)} of {bytes(s.total_bytes)} rebuilt</span>{left ? `${plural(left, "piece")} left` : "All done"}</span></p>}
       </div>
       <FollowButton kind="project" value={p.slug} name={p.name} icon />
       <div className="graph">

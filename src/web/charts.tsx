@@ -85,7 +85,7 @@ export function Progress({ readings, label, large = false, small = false }: { re
         </div>
       )}
       <div className="chart">
-        {!small && <div className="scale" aria-hidden="true">{[hi, (hi + lo) / 2, lo].map((v, i) => <span key={i}>{v.toFixed(digits)}%</span>)}</div>}
+        <div className="scale" aria-hidden="true">{[hi, (hi + lo) / 2, lo].map((v, i) => <span key={i}>{v.toFixed(digits)}%</span>)}</div>
         <div className="plot" {...props}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop className="g0" offset="0" /><stop className="g1" offset="1" /></linearGradient></defs>
@@ -99,11 +99,11 @@ export function Progress({ readings, label, large = false, small = false }: { re
           </svg>
           {readings.length <= 12 && !small && xs.map((x, i) => <i key={i} className="dot small" style={{ left: `${x}%`, top: `${y(values[i]!)}%` }} />)}
           <i className="dot" style={{ left: `${xs[shown]}%`, top: `${y(values[shown]!)}%` }} />
-          {readings.length === 1 && !small && at === undefined && <span className="note" style={{ left: `${end}%`, top: `${level}%` }}>First reading</span>}
+          {readings.length === 1 && at === undefined && <span className="note" style={{ left: `${end}%`, top: `${level}%` }}>First reading</span>}
           {at !== undefined && <Tip x={xs[at]!} reading={readings[at]!} live={large} />}
         </div>
       </div>
-      {!small && <figcaption><span>{shortDay(first)}</span><span>{now - first >= 29 ? "Today" : shortDay(first + span)}</span></figcaption>}
+      <figcaption><span>{shortDay(first)}</span><span>{now - first >= 29 ? "Today" : shortDay(first + span)}</span></figcaption>
     </figure>
   );
 }

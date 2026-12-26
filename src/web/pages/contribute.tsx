@@ -164,7 +164,7 @@ export function Contribute() {
         <ul className="needs">
           <li>A legal copy of the game, on this computer. Nearly every project needs one. We never supply it.</li>
           <li>An AI that works in a terminal, such as <a href="https://claude.com/claude-code" rel="noreferrer">Claude Code</a> or <a href="https://openai.com/codex" rel="noreferrer">Codex</a></li>
-          <li>Three free tools: Node 20 or newer, git, and the GitHub CLI, signed in. If one is missing, ask your AI to help you install it.</li>
+          <li>Three free tools: Node 20 or newer, git and the GitHub CLI. You don’t have to set these up alone: the message you paste tells your AI to check for them and help you install or sign in.</li>
         </ul>
       </section>
       <details>

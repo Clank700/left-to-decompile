@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { LIMITS, TERMS_TEXT, TERMS_VERSION, TIER_MAX_BYTES, TIER_NAMES, TIER_VERSION } from "../../shared/protocol";
+import type { ProjectStats } from "../sync";
 import { ApiError, now, type Ctx } from "../util";
 
 /** Provisional guidance, to be replaced by observed results as data arrives. */
@@ -47,6 +48,29 @@ const PROJECT_COLS = `p.id, p.slug, p.name, p.summary, p.repo_full_name, p.defau
 
 const shape = ({ id, stats_json, ...p }: ProjectRow) => ({ ...p, stats: stats_json ? JSON.parse(stats_json) : null });
 
+export interface Point {
+  day: string;
+  matched_bytes: number;
+  total_bytes: number;
+}
+
+/** Up to 90 days of snapshots per approved project. A day without a sync has no point. */
+async function progressHistory(db: D1Database) {
+  const { results } = await db
+    .prepare(
+      `SELECT s.project_id, s.day, s.matched_bytes, s.total_bytes FROM snapshots s
+       JOIN projects p ON p.id = s.project_id
+       WHERE p.status = 'approved' AND s.day >= date('now', '-90 days') ORDER BY s.project_id, s.day`,
+    )
+    .all<Point & { project_id: number }>();
+  const by = new Map<number, Point[]>();
+  for (const { project_id, ...point } of results) {
+    if (!by.has(project_id)) by.set(project_id, []);
+    by.get(project_id)!.push(point);
+  }
+  return by;
+}
+
 const ACCEPTED = `s.status = 'accepted'`;
 const projectFilter = `(?1 IS NULL OR s.project_id = (SELECT id FROM projects WHERE slug = ?1))`;
 
@@ -73,7 +97,8 @@ export const publicRoutes = new Hono<Ctx>()
         `SELECT ${PROJECT_COLS} FROM projects p JOIN users u ON u.id = p.maintainer_id
          WHERE p.status = 'approved' ORDER BY p.name LIMIT 200`,
       ).all<ProjectRow>();
-      return { projects: results.map(shape) };
+      const history = await progressHistory(c.env.DB);
+      return { projects: results.map((p) => ({ ...shape(p), history: history.get(p.id) ?? [] })) };
     }),
   )
   .get("/projects/:slug", (c) =>
@@ -96,6 +121,44 @@ export const publicRoutes = new Hono<Ctx>()
         ltd: ltd!.results[0],
         reserved: reserved!.results[0]!.n,
         pending_review: pending!.results[0]!.n,
+      };
+    }),
+  )
+  .get("/stats", (c) =>
+    cached(c, 300, async () => {
+      const db = c.env.DB;
+      const [projects, credit, daily, reserved, waiting] = await db.batch<Record<string, number | string>>([
+        db.prepare("SELECT stats_json FROM projects WHERE status = 'approved'"),
+        db.prepare(
+          `SELECT COUNT(DISTINCT s.user_id) AS contributors, COUNT(*) AS functions, COALESCE(SUM(s.size), 0) AS bytes,
+                  COUNT(DISTINCT s.project_id || '#' || s.pr_number) AS prs, COALESCE(SUM(s.self_accepted), 0) AS self_accepted
+           FROM submissions s JOIN projects p ON p.id = s.project_id WHERE ${ACCEPTED} AND p.status = 'approved'`,
+        ),
+        db.prepare(
+          `SELECT date(s.accepted_at, 'unixepoch') AS day, COUNT(*) AS functions, SUM(s.size) AS bytes
+           FROM submissions s JOIN projects p ON p.id = s.project_id
+           WHERE ${ACCEPTED} AND p.status = 'approved' GROUP BY day ORDER BY day DESC LIMIT 365`,
+        ),
+        db.prepare("SELECT COUNT(*) AS n FROM claims x JOIN tasks t ON t.claim_id = x.id WHERE x.expires_at > ?").bind(now()),
+        db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE status IN ('reported','verified')"),
+      ]);
+      const totals = { projects: 0, completed: 0, functions: 0, matched_functions: 0, bytes: 0, matched_bytes: 0 };
+      for (const row of projects!.results) {
+        totals.projects++;
+        if (!row.stats_json) continue;
+        const s = JSON.parse(row.stats_json as string) as ProjectStats;
+        if (s.total && s.matched === s.total) totals.completed++;
+        totals.functions += s.total;
+        totals.matched_functions += s.matched;
+        totals.bytes += s.total_bytes;
+        totals.matched_bytes += s.matched_bytes;
+      }
+      return {
+        // Upstream totals include all matching work, not only what came through LTD.
+        upstream: totals,
+        ltd: { ...credit!.results[0], daily: daily!.results.reverse() },
+        reserved: reserved!.results[0]!.n,
+        awaiting_review: waiting!.results[0]!.n,
       };
     }),
   )

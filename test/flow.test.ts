@@ -1,0 +1,251 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifyActionsToken } from "../src/worker/github";
+import { clearMemo } from "../src/worker/routes/public";
+import { expireSubmissions } from "../src/worker/submit";
+import { b64url } from "../src/worker/util";
+import { claimMarker, reconcile } from "../src/worker/verify";
+import { call, env, fn, hex, project, report, reset, user, type TestUser } from "./helpers";
+
+let maintainer: TestUser, alice: TestUser, bob: TestUser;
+let p: Awaited<ReturnType<typeof project>>;
+
+beforeEach(async () => {
+  await reset();
+  clearMemo();
+  maintainer = await user(1, "maint");
+  alice = await user(2, "alice");
+  bob = await user(3, "bob");
+  p = await project(maintainer);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const sync = (functions: ReturnType<typeof fn>[], over: Record<string, unknown> = {}) =>
+  call(`/api/sync/${p.slug}/report`, { token: p.sync, body: report(functions, over) });
+const claim = (u: TestUser, body: object = {}) => call("/api/agent/claim", { token: u.agent, body });
+const submit = (u: TestUser, claimId: string, ids: string[], outcome = "matched") =>
+  call("/api/agent/submit", { token: u.agent, body: { claim_id: claimId, results: ids.map((id) => ({ id, outcome })) } });
+const state = (id: string) => env.DB.prepare("SELECT state FROM tasks WHERE fid = ?").bind(id).first<string>("state");
+const credit = () => env.DB.prepare("SELECT COUNT(*) AS n FROM submissions WHERE status = 'accepted'").first<number>("n");
+const many = (n: number) => Array.from({ length: n }, (_, i) => fn(i + 1));
+
+describe("allocation", () => {
+  it("never hands the same task to concurrent claimants", async () => {
+    await sync(many(12));
+    const users = [alice, bob, maintainer];
+    const results = await Promise.all(Array.from({ length: 9 }, (_, i) => claim(users[i % 3]!, { count: 2 })));
+    const ids = results.flatMap((r) => r.data.tasks.map((t: { id: string }) => t.id));
+    expect(ids.length).toBe(12);
+    expect(new Set(ids).size).toBe(12);
+  });
+
+  it("enforces per-user and per-project active limits", async () => {
+    await sync(many(40));
+    for (let i = 0; i < 3; i++) await claim(alice, { count: 10 });
+    const held = await call("/api/agent/status", { token: alice.agent });
+    expect(held.data.active.length).toBe(20);
+    await env.DB.prepare("UPDATE projects SET max_active_tasks = 22").run();
+    expect((await claim(bob, { count: 10 })).data.tasks.length).toBe(2);
+  });
+
+  it("recovers expired leases and refuses to revive them", async () => {
+    await sync(many(1));
+    const first = await claim(alice);
+    expect((await claim(bob)).data.claim_id).toBeNull();
+    await env.DB.prepare("UPDATE claims SET expires_at = 1").run();
+    expect((await claim(bob)).data.tasks.length).toBe(1);
+    const beat = await call("/api/agent/heartbeat", { token: alice.agent, body: { claim_ids: [first.data.claim_id] } });
+    expect(beat.data.lapsed).toEqual([first.data.claim_id]);
+    expect((await submit(alice, first.data.claim_id, [hex(1, 32)])).data.results[0].status).toBe("not_held");
+  });
+
+  it("locks whole units when asked", async () => {
+    await env.DB.prepare("UPDATE projects SET lock_unit = 1").run();
+    await sync([fn(1, { unit: hex(1, 16) }), fn(2, { unit: hex(1, 16) })]);
+    expect((await claim(alice, { count: 1 })).data.tasks.length).toBe(1);
+    expect((await claim(bob)).data.claim_id).toBeNull();
+  });
+
+  it("stops when paused, unapproved or intake is closed", async () => {
+    await sync(many(2));
+    await env.DB.prepare("UPDATE projects SET paused = 1").run();
+    expect((await claim(alice)).status).toBe(404);
+    await env.DB.prepare("UPDATE projects SET paused = 0, status = 'pending'").run();
+    expect((await claim(alice)).status).toBe(404);
+    await call("/api/admin/intake", { cookie: maintainer.cookie, body: { intake: "closed" } });
+    expect((await claim(alice)).status).toBe(503);
+  });
+
+  it("does not re-offer a failed function to the same contributor, and raises its tier", async () => {
+    await sync(many(1));
+    for (const u of [alice, bob]) {
+      const c = await claim(u);
+      await call("/api/agent/submit", { token: u.agent, body: { claim_id: c.data.claim_id, results: [{ id: hex(1, 32), outcome: "failed", reason: "too_hard" }] } });
+    }
+    expect((await claim(alice, { max_tier: 6 })).data.claim_id).toBeNull();
+    expect(await env.DB.prepare("SELECT tier FROM tasks").first("tier")).toBe(2);
+  });
+});
+
+describe("synchronisation", () => {
+  it("invalidates only what changed", async () => {
+    await sync(many(3));
+    const c = await claim(alice, { count: 3 });
+    await sync([fn(1, { fingerprint: hex(77, 16) })], { revision: "b".repeat(40), committed_at: 2000, remove: [hex(2, 32)] });
+    const held = (await call("/api/agent/status", { token: alice.agent })).data.active.map((t: any) => t.id);
+    expect(held).toEqual([hex(3, 32)]);
+    expect(await state(hex(2, 32))).toBe("removed");
+    expect((await submit(alice, c.data.claim_id, [hex(1, 32)])).data.results[0].status).toBe("not_held");
+  });
+
+  it("rejects stale, mistargeted, oversized and unauthenticated reports", async () => {
+    await sync(many(1), { committed_at: 5000 });
+    expect((await sync(many(1), { committed_at: 4000 })).status).toBe(409);
+    expect((await sync(many(1), { target: "v2", committed_at: 6000 })).status).toBe(400);
+    expect((await sync([{ ...fn(1), source: "int main(){}" } as never], { committed_at: 6000 })).status).toBe(400);
+    expect((await call(`/api/sync/${p.slug}/report`, { token: "ltd_sync_" + "x".repeat(40), body: report(many(1)) })).status).toBe(401);
+    expect((await call(`/api/sync/${p.slug}/report`, { token: alice.agent, body: report(many(1)) })).status).toBe(401);
+  });
+
+  it("enforces the daily quota", async () => {
+    await env.DB.prepare("UPDATE projects SET quota_day = ?, quota_used = 25000").bind(new Date().toISOString().slice(0, 10)).run();
+    expect((await sync(many(1))).status).toBe(429);
+  });
+});
+
+function github(pr: Record<string, unknown>, compare = "ahead") {
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(url.includes("/compare/") ? { status: compare } : pr));
+}
+const pull = (claimId: string, over: Record<string, unknown> = {}) => ({
+  merged: true, state: "closed", body: claimMarker(claimId), merge_commit_sha: "c".repeat(40),
+  user: { id: alice.githubId }, base: { ref: "main", repo: { id: 99 } }, ...over,
+});
+
+describe("verification and attribution", () => {
+  async function submitted() {
+    await sync(many(1));
+    const c = await claim(alice);
+    await submit(alice, c.data.claim_id, [hex(1, 32)]);
+    return c.data.claim_id as string;
+  }
+  const merged = () => sync([fn(1, { matched: true })], { revision: "d".repeat(40), committed_at: 2000 });
+  const link = (claimId: string) => call("/api/agent/pr", { token: alice.agent, body: { claim_id: claimId, pr_number: 7 } });
+
+  it("gives no credit for a claim of success alone", async () => {
+    await submitted();
+    await reconcile(env);
+    expect(await credit()).toBe(0);
+    expect(await state(hex(1, 32))).toBe("submitted");
+    expect((await claim(bob)).data.claim_id).toBeNull();
+  });
+
+  it("credits once when the report and merged PR agree", async () => {
+    const id = await submitted();
+    github(pull(id));
+    await link(id);
+    expect(await credit()).toBe(0);
+    await merged();
+    await merged();
+    await reconcile(env);
+    expect(await credit()).toBe(1);
+    const board = await call("/api/leaderboard");
+    expect(board.data.leaderboard).toMatchObject([{ login: "alice", functions: 1, bytes: 17 }]);
+    expect((await submit(alice, id, [hex(1, 32)])).data.results[0].status).toBe("already_recorded");
+  });
+
+  it.each([
+    ["another author", { user: { id: 12345 } }, "ahead"],
+    ["no claim marker", { body: "fixes stuff" }, "ahead"],
+    ["another repository", { base: { ref: "main", repo: { id: 1 } } }, "ahead"],
+    ["another branch", { base: { ref: "dev", repo: { id: 99 } } }, "ahead"],
+    ["unmerged", { merged: false, state: "open" }, "ahead"],
+    ["merge outside the reported revision", {}, "diverged"],
+  ])("gives no credit for %s", async (_name, over, compare) => {
+    const id = await submitted();
+    github(pull(id, over), compare);
+    await link(id);
+    await merged();
+    expect(await credit()).toBe(0);
+  });
+
+  it("reopens the task when the PR is closed unmerged", async () => {
+    const id = await submitted();
+    github(pull(id, { merged: false }));
+    await link(id);
+    expect(await state(hex(1, 32))).toBe("open");
+    expect(await credit()).toBe(0);
+  });
+
+  it("expires unlinked reports", async () => {
+    await submitted();
+    await env.DB.prepare("UPDATE submissions SET created_at = 1").run();
+    await expireSubmissions(env.DB);
+    expect(await state(hex(1, 32))).toBe("open");
+  });
+
+  it("marks maintainer self-acceptance and keeps it off the leaderboard", async () => {
+    await sync(many(1));
+    const c = await claim(maintainer);
+    await submit(maintainer, c.data.claim_id, [hex(1, 32)]);
+    const list = await call(`/api/maintain/projects/${p.slug}/submissions`, { cookie: maintainer.cookie });
+    await call(`/api/maintain/projects/${p.slug}/submissions/${list.data.submissions[0].id}`, { cookie: maintainer.cookie, body: { decision: "accept" } });
+    expect(await credit()).toBe(1);
+    expect(await state(hex(1, 32))).toBe("matched");
+    expect((await call("/api/leaderboard")).data.leaderboard).toEqual([]);
+  });
+});
+
+describe("authorisation", () => {
+  it("blocks cross-origin mutations, strangers and non-admins", async () => {
+    const path = `/api/maintain/projects/${p.slug}/settings`;
+    expect((await call(path, { cookie: maintainer.cookie, origin: "https://evil.test", body: { paused: true } })).status).toBe(403);
+    expect((await call(path, { cookie: maintainer.cookie, origin: null, body: { paused: true } })).status).toBe(403);
+    expect((await call(path, { cookie: alice.cookie, body: { paused: true } })).status).toBe(404);
+    expect((await call("/api/admin/projects", { cookie: alice.cookie })).status).toBe(403);
+    expect((await call("/api/me")).status).toBe(401);
+    expect((await call("/api/agent/status", { cookie: alice.cookie })).status).toBe(401);
+  });
+
+  it("cuts off suspended users and revoked tokens", async () => {
+    await sync(many(1));
+    await claim(alice);
+    await call("/api/admin/users/alice", { cookie: maintainer.cookie, body: { suspended: true } });
+    expect((await claim(alice)).status).toBe(403);
+    expect((await claim(bob)).data.tasks.length).toBe(1);
+    await env.DB.prepare("UPDATE tokens SET revoked_at = 1 WHERE user_id = ?").bind(bob.id).run();
+    expect((await claim(bob)).status).toBe(401);
+  });
+
+  it("registers a project only for a repository administrator", async () => {
+    const body = { repo: "owner/new", slug: "new-one", name: "N", summary: "s", target: "v1", platform: "x", arch: "y", compiler: "z", accept_terms: "2026-12-26" };
+    const repo = (admin: boolean) => vi.stubGlobal("fetch", async () =>
+      Response.json({ id: 5, full_name: "owner/new", private: false, default_branch: "main", pushed_at: new Date().toISOString(), permissions: { admin } }));
+    repo(false);
+    expect((await call("/api/maintain/projects", { cookie: alice.cookie, body })).status).toBe(403);
+    repo(true);
+    expect((await call("/api/maintain/projects", { cookie: alice.cookie, body: { ...body, accept_terms: "old" } })).status).toBe(400);
+    expect((await call("/api/maintain/projects", { cookie: alice.cookie, body })).status).toBe(201);
+  });
+});
+
+describe("GitHub Actions identity", () => {
+  it("accepts only a correctly signed token for this audience", async () => {
+    const pair = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true, ["sign", "verify"])) as CryptoKeyPair;
+    const jwk = { ...((await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey), kid: "k" };
+    const enc = (o: object) => b64url(new TextEncoder().encode(JSON.stringify(o)));
+    const make = async (claims: object) => {
+      const head = `${enc({ alg: "RS256", kid: "k" })}.${enc(claims)}`;
+      const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(head));
+      return `${head}.${b64url(new Uint8Array(sig))}`;
+    };
+    const good = { iss: "https://token.actions.githubusercontent.com", aud: "https://ltd.test", exp: Math.floor(Date.now() / 1000) + 60, repository_id: "99" };
+    const keys = async () => [jwk];
+    await expect(verifyActionsToken(await make(good), "https://ltd.test", keys)).resolves.toMatchObject({ repository_id: "99" });
+    for (const bad of [{ aud: "https://other" }, { exp: 1 }, { iss: "https://evil" }])
+      await expect(verifyActionsToken(await make({ ...good, ...bad }), "https://ltd.test", keys)).rejects.toThrow();
+    const [h, , s] = (await make(good)).split(".");
+    await expect(verifyActionsToken(`${h}.${enc({ ...good, repository_id: "1" })}.${s}`, "https://ltd.test", keys)).rejects.toThrow();
+  });
+});
